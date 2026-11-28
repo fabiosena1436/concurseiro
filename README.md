@@ -2,6 +2,8 @@
 
 Aplicação React, TypeScript e Firebase para consultar provas anteriores em PDF, estudar questões revisadas, acompanhar treinos e criar simulados personalizados por IA. As questões geradas livremente por IA podem conter erros e não são questões oficiais de bancas.
 
+O módulo **Concurseiro Inteligente** oferece Modo Aprendizado e Modo Prova em `/estudo-inteligente`. Consulte [a arquitetura, os dados e os limites da primeira entrega](docs/concurseiro-inteligente.md).
+
 ## Acervo de provas e questões revisadas
 
 O painel `/admin/acervo` inclui **Fontes**, uma fila de metadados para análise. Cole até 100 linhas tabuladas por lote (título, ano, banca, órgão, cargo, URL HTTPS); URLs repetidas são reconhecidas. Selecionar uma fonte prepara um rascunho de prova, sem baixar nem publicar conteúdo automaticamente. Veja [a arquitetura e os critérios de expansão](docs/arquitetura-acervo.md).

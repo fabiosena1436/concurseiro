@@ -1,13 +1,5 @@
-Ótimo! Instalei a biblioteca do Google Gemini AI.
+﻿# Configuração segura da IA
 
-Para gerar questões dinamicamente, vou precisar de uma chave de API do Google AI Studio.
+O Concurseiro chama os provedores de IA somente no backend. Configure `GEMINI_API_KEY`, `GEMINI_MODEL`, `GROQ_API_KEY` e `OPENROUTER_API_KEY` no ambiente do backend escolhido, conforme [README.md](README.md). Nunca use uma variável `VITE_` para chaves de IA: variáveis `VITE_` são incorporadas ao JavaScript enviado ao navegador.
 
-**Por favor, siga estes passos:**
-1.  Acesse o [Google AI Studio](https://aistudio.google.com/app/apikey).
-2.  Crie uma nova chave de API (ou copie uma existente).
-3.  Abra o seu arquivo `.env` e adicione a seguinte linha, substituindo `"SUA_CHAVE_AQUI"` pela chave que você copiou:
-    ```
-    VITE_GEMINI_API_KEY="SUA_CHAVE_AQUI"
-    ```
-
-Quando estiver pronto, me avise para eu continuar com a implementação.
+Para o desenvolvimento local, copie `.env.example` para `.env` e preencha apenas a configuração pública do Firebase. Mantenha tokens do Telegram, Tavily, chaves de IA e credenciais de serviço fora do repositório.

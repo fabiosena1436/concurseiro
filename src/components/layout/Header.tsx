@@ -40,6 +40,7 @@ export const Header: React.FC = () => {
             <ListItemText primary="Dashboard" />
           </ListItemButton>
           <ListItemButton component={Link} to="/treinos" onClick={handleDrawerToggle}><ListItemText primary="Meus treinos" /></ListItemButton>
+          <ListItemButton component={Link} to="/estudo-inteligente" onClick={handleDrawerToggle}><ListItemText primary="Concurseiro Inteligente" /></ListItemButton>
           <ListItemButton component={Link} to="/suporte" onClick={handleDrawerToggle}>
             <ListItemText primary={
               <Badge badgeContent={unreadCount} color="error" sx={{ '& .MuiBadge-badge': { right: -15, top: 10 } }}>
@@ -131,6 +132,7 @@ export const Header: React.FC = () => {
                   Dashboard
                 </Button>
                 <Button color="inherit" component={Link} to="/treinos">Meus treinos</Button>
+                <Button color="inherit" component={Link} to="/estudo-inteligente">Estudo Inteligente</Button>
                 <Button color="inherit" component={Link} to="/suporte">
                   <Badge badgeContent={unreadCount} color="error">
                     Suporte

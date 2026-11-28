@@ -24,6 +24,7 @@ import {
   , Grid, Card, CardContent
 } from '@mui/material';
 import DeleteIcon from '@mui/icons-material/Delete';
+import {StudyOverview} from '../components/study/StudyOverview';
 
 
 interface ResultWithExamTitle extends Result {
@@ -135,6 +136,7 @@ export const Dashboard: React.FC = () => {
       <Typography variant="h4" component="h1" gutterBottom>
         Meu Desempenho
       </Typography>
+      <StudyOverview />
 
       <Grid container spacing={2} sx={{ mb: 3 }}>
         {[
