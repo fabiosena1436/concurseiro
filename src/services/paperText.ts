@@ -1,4 +1,4 @@
-const MAX_CHUNK = 14000;
+const MAX_CHUNK = 10000;
 const MAX_PAPER = 180000;
 
 export function splitPaperText(input: string): string[] {
@@ -11,10 +11,10 @@ export function splitPaperText(input: string): string[] {
   let questionCount = 0;
   for (const paragraph of paragraphs) {
     if (paragraph.length > MAX_CHUNK) {
-      throw new Error('Há um trecho com mais de 14 mil caracteres sem início de questão identificado. Separe esse trecho manualmente para evitar cortar uma questão ao meio.');
+      throw new Error('Há um trecho com mais de 10 mil caracteres sem início de questão identificado. Separe esse trecho manualmente para evitar cortar uma questão ao meio.');
     }
     const beginsQuestion = /^\n\s*(?:QUEST(?:Ã|A)O\s*\d{1,3}|\d{1,3}\s*[.)-]\s)/i.test(paragraph);
-    if ((current.length + paragraph.length > MAX_CHUNK || questionCount >= 20) && current.trim()) {
+    if ((current.length + paragraph.length > MAX_CHUNK || questionCount >= 10) && current.trim()) {
       chunks.push(current.trim());
       current = '';
       questionCount = 0;

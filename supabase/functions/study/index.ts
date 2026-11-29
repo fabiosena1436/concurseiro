@@ -1,7 +1,7 @@
 import {createClient} from 'npm:@supabase/supabase-js@2';
 import {createRemoteJWKSet, jwtVerify} from 'npm:jose@6';
 import {answerDetails, isLegalSubject, normalizeQuestion, readSession} from '../_shared/studyCore.mjs';
-import {aiJson, providerConfig} from '../_shared/ai.mjs';
+import {aiJsonWithFallback} from '../_shared/ai.mjs';
 
 const projectId = 'simulado-concurso-ia';
 const jwks = createRemoteJWKSet(new URL('https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com'));
@@ -43,7 +43,6 @@ type Config = {mode: 'learning' | 'exam'; difficulty: Level | 'progressive'; qua
 type Question = {id: string; question: string; options: string[]; correctAnswer: number; explanation: string; theory: string; optionComments: string[]; memoryTip: string; subject: string; topic: string; difficulty: Level; source: 'generated_ai'};
 
 async function generateQuestions(config: Config, recent: string[]): Promise<Question[]> {
-  const {provider, key} = providerConfig();
   const optionCount = config.banca === 'Cespe/Cebraspe' ? 2 : 5;
   const levels: Level[] = ['basic', 'intermediate', 'advanced'];
   const plan = Array.from({length: config.quantity}, (_, index): Level => config.difficulty === 'progressive' ? levels[Math.min(2, Math.floor(index * 3 / config.quantity))] : config.difficulty as Level);
@@ -56,7 +55,7 @@ async function generateQuestions(config: Config, recent: string[]): Promise<Ques
   }
   const generateBatch = async ({size, start, level}: {size: number; start: number; level: Level}, batchIndex: number): Promise<Question[]> => {
     const prompt = `Crie ${size} questões AUTORAIS, originais e diferentes das demais, em português do Brasil. Lote ${batchIndex + 1} de ${specs.length}. Não atribua as questões a banca ou prova oficial. Concurso: ${config.concurso}; cargo: ${config.cargo}; estilo da banca: ${config.banca}; disciplina: ${config.subject}; assunto: ${config.topic || 'variado'}; dificuldade: ${level}. Edital fornecido: ${config.edital || 'não fornecido'}. Evite repetir estes enunciados: ${JSON.stringify(recent)}. Cada questão deve ter exatamente ${optionCount} alternativas, uma única resposta correta, explicação didática acessível, fundamentação teórica, um comentário para CADA alternativa e uma dica de memorização. Evite conteúdo jurídico, citações legais, alternativas ambíguas e repetição. Responda só JSON: {"questions":[{"question":"...","options":["..."],"correctAnswer":0,"explanation":"...","theory":"...","optionComments":["..."],"memoryTip":"...","topic":"..."}]}.`;
-    const payload = await aiJson(provider, key, prompt);
+    const {data: payload} = await aiJsonWithFallback(prompt);
     const items: unknown = payload?.questions;
     if (!Array.isArray(items) || items.length !== size) fail('A IA retornou uma quantidade incorreta de questões.', 502);
     return (items as unknown[]).map((value: unknown, index: number): Question => {
@@ -184,7 +183,7 @@ Deno.serve(async request => {
     const known = ['Sessão não encontrada.', 'Sessão já concluída.', 'O tempo da prova terminou. Finalize a sessão.', 'Resposta inválida.', 'Questão inválida.', 'Prova não encontrada.', 'Prova já concluída.'];
     const aiMessages = ['A cota gratuita da IA foi atingida.', 'A IA está indisponível no momento.', 'A IA retornou uma resposta vazia.', 'A IA retornou JSON inválido.'];
     const status = error instanceof ApiError ? error.status : error instanceof Error && known.includes(error.message) ? 409 : error instanceof Error && aiMessages.includes(error.message) && 'status' in error && Number.isInteger(error.status) ? Number(error.status) : 503;
-    const message = error instanceof ApiError || (error instanceof Error && [...known, ...aiMessages].includes(error.message)) ? error.message : 'Não foi possível concluir a operação. Tente novamente.';
+    const message = error instanceof ApiError || (error instanceof Error && ([...known, ...aiMessages].includes(error.message) || ('publicMessage' in error && error.publicMessage === true))) ? error.message : 'Não foi possível concluir a operação. Tente novamente.';
     console.error('Study request failed:', error instanceof Error ? error.message : error);
     return reply({error: {message}}, status);
   }

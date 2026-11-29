@@ -8,7 +8,7 @@ O módulo **Concurseiro Inteligente** oferece Modo Aprendizado e Modo Prova em `
 
 O painel `/admin/acervo` inclui **Fontes**, uma fila de metadados para análise. Cole até 100 linhas tabuladas por lote (título, ano, banca, órgão, cargo, URL HTTPS); URLs repetidas são reconhecidas. Selecionar uma fonte prepara um rascunho de prova, sem baixar nem publicar conteúdo automaticamente. Veja [a arquitetura e os critérios de expansão](docs/arquitetura-acervo.md).
 
-Na aba **Questões e importação**, é possível colar até 180 mil caracteres de uma prova completa. O navegador divide o texto em blocos de até 14 mil caracteres, e a API salva rascunhos por bloco. Repita a operação após uma falha: blocos idênticos reutilizam os rascunhos já gravados. O PDF pode ser anexado à prova; a extração direta do arquivo ainda requer uma etapa própria de implementação. Na página de uma questão publicada, usuários autenticados podem pedir até 20 dicas de IA por dia.
+Na primeira aba **Importar PDF com IA**, o administrador escolhe um PDF com texto selecionável, confere nome e ano e recebe rascunhos privados de questões. O navegador extrai o texto localmente e o divide em blocos de até 10 mil caracteres; a API salva cada bloco. PDFs digitalizados sem camada de texto precisam de OCR antes da importação. A aba **Questões** também aceita texto colado para continuar uma importação interrompida; blocos idênticos reutilizam os rascunhos já gravados. Na página de uma questão publicada, usuários autenticados podem pedir até 20 dicas de IA por dia.
 
 O bot do Telegram e a pesquisa automática usam uma Edge Function no Supabase Free. O bot recebeu e registrou um link enviado pelo administrador. A busca diária das 08:00 está ativa com cinco temas indicados pelo administrador; a execução de teste encontrou dez links para revisão. A busca manual também está disponível. Veja [as APIs escolhidas, cadastros e limites](docs/ativacao-descoberta.md).
 
@@ -16,7 +16,7 @@ A reformulação acrescenta `/provas`, `/questoes`, `/treinos` e `/admin/acervo`
 
 No painel do acervo, o administrador cadastra uma prova com ano, banca, concurso, órgão, tipo, cargo, escolaridade, matérias, origem e PDF. A publicação exige confirmação do direito de disponibilizar o arquivo. O servidor verifica a assinatura `%PDF-`, o tipo e o limite de 20 MB. É possível associar um PDF de gabarito, editar metadados, ocultar ou excluir uma prova depois de arquivar suas questões vinculadas. Tentativas antigas continuam disponíveis mesmo após essa exclusão, mas o link para a prova de origem deixa de funcionar.
 
-O administrador pode colar até 18 mil caracteres de texto de questões e solicitar a organização pelo provedor de IA ativo. A IA cria rascunhos persistentes, sem gabarito definido. A importação repetida do mesmo texto para a mesma prova reutiliza os rascunhos. O administrador compara texto original e transcrição, revisa alternativas, matéria, assunto, explicação e avisos, confirma a resposta e publica. Versões anteriores ficam em `bankQuestions/{id}/revisions`. Questões arquivadas deixam de aparecer no banco. Treinos concluídos mantêm uma cópia do conteúdo e do gabarito usados na tentativa.
+O administrador pode colar texto de questões e solicitar a organização pela IA configurada. A IA cria rascunhos persistentes, sem gabarito definido, e sugere metadados explícitos do PDF. O administrador compara texto original e transcrição, revisa alternativas, matéria, assunto, explicação e avisos, confirma a resposta e publica. Versões anteriores ficam em `catalog_revisions`. Questões arquivadas deixam de aparecer no banco. Treinos concluídos mantêm uma cópia do conteúdo e do gabarito usados na tentativa.
 
 A aba **Taxonomia** permite definir grafias preferidas para bancas, concursos, órgãos, tipos, cargos, escolaridades, matérias e assuntos. Novos cadastros reutilizam a grafia cadastrada quando há correspondência sem distinção de maiúsculas. Provas com os mesmos campos identificadores e questões publicadas com o mesmo número ou enunciado na mesma prova são recusadas.
 
@@ -57,9 +57,9 @@ npm --prefix functions run build
 
 As regras de acesso estão em `firestore.rules` e o índice composto do histórico em `firestore.indexes.json`. Teste as regras com o emulador antes de publicar. O frontend depende das funções `generateQuestions`, `manageAiProvider`, `submitExamResult`, `grantAdminAccess` e `deleteUserByAdmin`; alterações no frontend e nas funções devem ser implantadas juntas.
 
-## IAs gratuitas e troca manual
+## IAs gratuitas e troca automática no novo módulo
 
-O painel **Admin → IA** permite escolher Gemini, Groq ou OpenRouter Free. A escolha vale para todas as novas gerações. Se a API ativa responder com erro de cota (HTTP 429), o painel exibe um aviso em até um minuto, e a geração não é descontada da conta do estudante. A troca é manual; não há migração silenciosa para um serviço pago. O aviso aparece no painel, não por e-mail. Consulte os limites atuais na conta de cada provedor, pois eles podem mudar.
+O novo acervo e o estudo inteligente tentam Gemini, Groq e OpenRouter Free nessa ordem entre as chaves cadastradas no Supabase. Se uma IA atingir a cota ou falhar, a mesma solicitação tenta a próxima chave configurada. O painel de importação mostra quais provedores estão disponíveis. As três chaves foram cadastradas no Supabase. O painel antigo **Admin → IA** e a geração antiga de simulados ainda usam a Function Firebase já publicada, com troca manual.
 
 Crie as chaves sem cadastrar cartão:
 
@@ -77,7 +77,7 @@ OPENROUTER_API_KEY="disabled"
 ADMIN_EMAILS="seu_email_administrativo"
 ```
 
-Substitua `disabled` pela chave correspondente quando a criar, preservando `GEMINI_API_KEY` e `ADMIN_EMAILS` existentes. Não compartilhe o arquivo nem cole chaves em conversas ou no Git. Esse arquivo é local: editá-lo não muda as funções Firebase já publicadas. O novo catálogo e o estudo inteligente leem `GEMINI_API_KEY` dos segredos do Supabase. O painel **Admin → IA** e a geração dos simulados antigos continuam ligados à Function Firebase existente; uma troca da chave somente no arquivo local não atualiza essa Function.
+Para o novo acervo e estudo inteligente, as três chaves estão em [Supabase → Edge Function Secrets](https://supabase.com/dashboard/project/vgykwicsfguwlxztmiqp/settings/functions). Não compartilhe chaves nem as coloque no Git ou no navegador. O arquivo Firebase acima é local: editá-lo não muda as Functions Firebase já publicadas. A troca automática é do novo backend Supabase.
 
 ## Administração
 

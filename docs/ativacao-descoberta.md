@@ -22,7 +22,7 @@ Esta é a configuração escolhida em 25/11/2026 para não pedir cartão nem per
 
 ## 4. IA para organizar questões e ajudar alunos
 
-A nova chave Gemini já foi colocada no backend. Uma chamada curta ao modelo `gemini-3.5-flash-lite` respondeu HTTP 200, e `GEMINI_MODEL` foi atualizado para ele. O [nível gratuito do Gemini](https://aistudio.google.com/docs/pricing) possui cotas e pode variar. A pesquisa fundamentada do Gemini 3.8 foi retirada deste fluxo: retornou HTTP 429 e [não está disponível no nível gratuito](https://aistudio.google.com/docs/pricing#gemini-3.8-flash). Use Gemini só para transcrição, formatação e dicas, com os limites existentes no aplicativo.
+As chaves Gemini, Groq e OpenRouter foram cadastradas em [Edge Function Secrets](https://supabase.com/dashboard/project/vgykwicsfguwlxztmiqp/settings/functions). Uma chamada curta ao modelo `gemini-3.5-flash-lite` respondeu HTTP 200. O [nível gratuito do Gemini](https://aistudio.google.com/docs/pricing) possui cotas e pode variar. O novo acervo e estudo inteligente tentam automaticamente Groq e OpenRouter Free após falha ou cota da Gemini. A presença das chaves foi conferida; a primeira importação real ainda precisa validar as respostas dos outros dois provedores. Não use modelos pagos nem compartilhe as chaves no chat.
 
 ## 5. Backend sem cartão
 

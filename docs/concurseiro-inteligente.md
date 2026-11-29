@@ -35,6 +35,7 @@ O painel mostra totais, aproveitamento por disciplina, sessões recentes e um at
 
 - Questões de direito ou legislação são bloqueadas até existir verificação de fontes oficiais. Nenhum texto jurídico gerado por IA é apresentado como validado.
 - No modo Aprendizado com dificuldade Progressiva, a próxima questão é escolhida de um conjunto pré-gerado de níveis básico, intermediário e avançado de acordo com o acerto ou erro. A comparação semântica de enunciados e o professor virtual ainda não estão implementados. Somente o administrador pode inserir materiais no acervo.
+- A importação direta do PDF extrai texto selecionável no navegador. PDFs apenas digitalizados exigem OCR externo antes da importação. A IA sugere rascunhos e metadados, mas não define o gabarito nem publica conteúdo.
 - Questões publicadas no acervo têm gabarito público na consulta de detalhes; por isso o Modo Prova usa questões autorais geradas no backend privado.
 - A busca manual de fontes e o webhook do Telegram estão publicados. O ID do administrador foi autorizado e o recebimento de um link foi validado. A caixa de entrada só registra links e PDFs enviados por IDs autorizados. A busca diária está ativa com cinco temas; a execução de teste retornou dez links para análise. O bot e a busca não publicam provas nem questões automaticamente.
 

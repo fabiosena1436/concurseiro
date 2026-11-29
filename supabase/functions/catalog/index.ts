@@ -1,6 +1,6 @@
 import {createClient} from 'npm:@supabase/supabase-js@2';
 import {createRemoteJWKSet, jwtVerify} from 'npm:jose@6';
-import {aiJson, providerConfig} from '../_shared/ai.mjs';
+import {aiJsonWithFallback, configuredProviders} from '../_shared/ai.mjs';
 import {attemptQuestion, canonical, clean, emptyTaxonomy, filterKeys, requestedKeys, taxonomyKeys, validPaper, validQuestion, visibleAttempt} from '../_shared/catalogCore.mjs';
 
 type Data = Record<string, any>;
@@ -127,6 +127,7 @@ async function handle(db: Client, action: string, input: Data, user: User): Prom
     const raw = input.paper ?? {};
     const p = {...raw, banca: standard(raw.banca, t.bancas), concurso: standard(raw.concurso, t.concursos), orgao: standard(raw.orgao, t.orgaos), tipo: standard(raw.tipo, t.tipos), cargo: standard(raw.cargo, t.cargos), escolaridade: standard(raw.escolaridade, t.escolaridades), materias: Array.isArray(raw.materias) ? raw.materias.map((value: string) => standard(value, t.materias)) : []};
     if (!validPaper(p) || p.pdfPath !== `papers/${id}/${p.pdfPath?.split('/').at(-1)}` || (p.answerKeyPath && p.answerKeyPath !== `papers/${id}/${p.answerKeyPath.split('/').at(-1)}`)) fail(400, 'Dados ou arquivo da prova inválidos.');
+    if (p.status === 'published' && [p.banca, p.concurso, p.orgao, p.tipo, p.cargo, p.escolaridade, ...p.materias].some((value: string) => canonical(value) === 'a confirmar')) fail(400, 'Confirme os dados da prova sugeridos pela IA antes de publicar.');
     if (p.status === 'published' && p.rightsConfirmed !== true) fail(400, 'Confirme o direito de disponibilizar o PDF.');
     await verifyPdf(db, p.pdfPath);
     if (p.answerKeyPath) await verifyPdf(db, p.answerKeyPath);
@@ -193,6 +194,10 @@ async function handle(db: Client, action: string, input: Data, user: User): Prom
     checked((await db.from('catalog_questions').update({data, status: 'archived', filter_keys: filterKeys(data, 'question'), version, updated_at: now()}).eq('id', id)) as any);
     return {id};
   }
+  if (action === 'aiProviderStatus') {
+    adminOnly(user);
+    return {configured: configuredProviders()};
+  }
   if (action === 'importDrafts') {
     adminOnly(user);
     const paperId = clean(input.paperId, 100);
@@ -204,16 +209,15 @@ async function handle(db: Client, action: string, input: Data, user: User): Prom
       const rows = checked((await db.from('catalog_questions').select('id,data').in('id', job.question_ids)) as any) as Data[];
       return {drafts: rows.map(q => ({...q.data, id: q.id}))};
     }
-    const {provider, key} = providerConfig();
-    const prompt = `Organize o texto copiado de uma prova em rascunhos. Preserve o sentido original. Não invente trechos, alternativas, explicações nem gabaritos. Cada item deve ter sourceText (trecho exato de origem), text (enunciado limpo), options (strings), format (multiple ou true_false), subject, topic, warnings (lista de problemas; sinalize imagem, tabela, fórmula ou texto incompleto). Responda JSON {"questions":[...]}, máximo 30. Texto:\n${raw}`;
-    const parsed = await aiJson(provider, key, prompt);
+    const prompt = `Organize o texto copiado de uma prova em rascunhos. Preserve o sentido original. Não invente trechos, alternativas, explicações nem gabaritos. Cada item deve ter sourceText (trecho exato de origem), text (enunciado limpo), options (strings), format (multiple ou true_false), subject, topic, warnings (lista de problemas; sinalize imagem, tabela, fórmula ou texto incompleto). Também extraia paper (title, banca, concurso, orgao, tipo, cargo, escolaridade, materias, year) somente de informações explícitas no texto; omita campos desconhecidos. Responda JSON {"paper":{},"questions":[...]}, máximo 30 questões. Texto:\n${raw}`;
+    const {data: parsed, provider} = await aiJsonWithFallback(prompt);
     if (!Array.isArray(parsed?.questions) || !parsed.questions.length) fail(502, 'A IA não identificou questões completas.');
     const paper = (await row(db, 'catalog_papers', paperId))!.data;
     const drafts = parsed.questions.slice(0, 30).map((q: Data, index: number) => ({id: `${jobId.slice(0, 30)}-${index}`, paperId, sourceText: clean(q.sourceText, 20000) || raw, text: clean(q.text, 20000), options: Array.isArray(q.options) ? q.options.slice(0, 5).map((value: unknown) => clean(value, 4000)) : [], format: q.format === 'true_false' ? 'true_false' : 'multiple', subject: clean(q.subject), topic: clean(q.topic), warnings: Array.isArray(q.warnings) ? q.warnings.map((value: unknown) => clean(value)).filter(Boolean) : ['Confira a transcrição com o original.'], correctAnswer: null, explanation: '', adapted: false, status: 'draft', version: 1, banca: paper.banca, year: paper.year, concurso: paper.concurso, tipo: paper.tipo, orgao: paper.orgao, cargo: paper.cargo, escolaridade: paper.escolaridade, createdAt: now(), updatedAt: now()}));
     for (const draft of drafts) checked((await db.from('catalog_questions').upsert({id: draft.id, paper_id: paperId, data: draft, status: 'draft', identity_key: await fingerprint(paperId, draft.text), filter_keys: filterKeys(draft, 'question'), version: 1}, {onConflict: 'id', ignoreDuplicates: true})) as any);
     checked((await db.from('catalog_import_jobs').upsert({id: jobId, paper_id: paperId, question_ids: drafts.map((q: Data) => q.id)}, {onConflict: 'id', ignoreDuplicates: true})) as any);
     const saved = checked((await db.from('catalog_questions').select('id,data').in('id', drafts.map((q: Data) => q.id))) as any) as Data[];
-    return {drafts: saved.map(q => ({...q.data, id: q.id}))};
+    return {drafts: saved.map(q => ({...q.data, id: q.id})), paper: parsed.paper ?? null, provider};
   }
   if (action === 'studyHint') {
     signedIn(user);
@@ -223,10 +227,9 @@ async function handle(db: Client, action: string, input: Data, user: User): Prom
     const reserved = checked((await db.rpc('reserve_catalog_hint', {p_user_id: user!.uid, p_day: day})) as any);
     if (!reserved) fail(429, 'Limite diário de 20 dicas atingido.');
     try {
-      const {provider, key} = providerConfig();
       const q = question!.data;
       const prompt = `Você é um tutor de concursos. Ajude o estudante a raciocinar sobre a questão sem fornecer letra, gabarito ou resposta final. Dê uma pista curta e uma pergunta orientadora. Se depender de lei ou fato atual, peça conferência na fonte atualizada. Responda JSON {"hint":"..."}. Questão: ${clean(q.text, 5000)}. Alternativas: ${JSON.stringify(q.options)}. Matéria: ${clean(q.subject)}; assunto: ${clean(q.topic)}. Pedido: ${clean(input.message, 500) || 'Dê uma primeira dica.'}`;
-      const result = await aiJson(provider, key, prompt);
+      const {data: result} = await aiJsonWithFallback(prompt);
       return {hint: clean(result?.hint, 1800)};
     } catch (error) {await db.rpc('release_catalog_hint', {p_user_id: user!.uid, p_day: day}); throw error;}
   }
@@ -283,7 +286,7 @@ Deno.serve(async request => {
     return reply({data: await handle(db, clean(body.data.action, 40), body.data, user)});
   } catch (error) {
     const status = error && typeof error === 'object' && 'status' in error && Number.isInteger(error.status) ? Number(error.status) : 503;
-    const message = status !== 503 && error instanceof Error ? error.message : 'Não foi possível concluir a operação. Tente novamente.';
+    const message = error instanceof Error && (status !== 503 || ('publicMessage' in error && error.publicMessage === true)) ? error.message : 'Não foi possível concluir a operação. Tente novamente.';
     console.error('Catalog request failed:', error instanceof Error ? error.message : error);
     return reply({error: {message}}, status);
   }
