@@ -1,5 +1,6 @@
 export type StudyMode = 'learning' | 'exam';
-export type StudyDifficulty = 'basic' | 'intermediate' | 'advanced';
+export type StudyDifficultyLevel = 'basic' | 'intermediate' | 'advanced';
+export type StudyDifficulty = StudyDifficultyLevel | 'progressive';
 
 export type StudyConfig = {
   mode: StudyMode;
@@ -20,7 +21,7 @@ export type StudyQuestion = {
   options: string[];
   subject: string;
   topic: string;
-  difficulty: StudyDifficulty;
+  difficulty: StudyDifficultyLevel;
   source: 'generated_ai';
   selectedAnswer?: number | null;
   isCorrect?: boolean;

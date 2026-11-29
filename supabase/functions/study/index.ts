@@ -38,26 +38,35 @@ async function legacyUnlocked(uid: string, token: string) {
   } catch {return false;}
 }
 
-type Config = {mode: 'learning' | 'exam'; difficulty: 'basic' | 'intermediate' | 'advanced'; quantity: number; subject: string; topic: string; concurso: string; cargo: string; banca: string; edital: string; useHistory: boolean};
-type Question = {id: string; question: string; options: string[]; correctAnswer: number; explanation: string; theory: string; optionComments: string[]; memoryTip: string; subject: string; topic: string; difficulty: Config['difficulty']; source: 'generated_ai'};
+type Level = 'basic' | 'intermediate' | 'advanced';
+type Config = {mode: 'learning' | 'exam'; difficulty: Level | 'progressive'; quantity: number; subject: string; topic: string; concurso: string; cargo: string; banca: string; edital: string; useHistory: boolean};
+type Question = {id: string; question: string; options: string[]; correctAnswer: number; explanation: string; theory: string; optionComments: string[]; memoryTip: string; subject: string; topic: string; difficulty: Level; source: 'generated_ai'};
 
 async function generateQuestions(config: Config, recent: string[]): Promise<Question[]> {
   const {provider, key} = providerConfig();
   const optionCount = config.banca === 'Cespe/Cebraspe' ? 2 : 5;
-  const sizes = Array.from({length: Math.ceil(config.quantity / 5)}, (_, index) => Math.min(5, config.quantity - index * 5));
-  const generateBatch = async (size: number, batchIndex: number): Promise<Question[]> => {
-    const prompt = `Crie ${size} questões AUTORAIS, originais e diferentes das demais, em português do Brasil. Lote ${batchIndex + 1} de ${sizes.length}. Não atribua as questões a banca ou prova oficial. Concurso: ${config.concurso}; cargo: ${config.cargo}; estilo da banca: ${config.banca}; disciplina: ${config.subject}; assunto: ${config.topic || 'variado'}; dificuldade: ${config.difficulty}. Edital fornecido: ${config.edital || 'não fornecido'}. Evite repetir estes enunciados: ${JSON.stringify(recent)}. Cada questão deve ter exatamente ${optionCount} alternativas, uma única resposta correta, explicação didática acessível, fundamentação teórica, um comentário para CADA alternativa e uma dica de memorização. Evite conteúdo jurídico, citações legais, alternativas ambíguas e repetição. Responda só JSON: {"questions":[{"question":"...","options":["..."],"correctAnswer":0,"explanation":"...","theory":"...","optionComments":["..."],"memoryTip":"...","topic":"..."}]}.`;
+  const levels: Level[] = ['basic', 'intermediate', 'advanced'];
+  const plan = Array.from({length: config.quantity}, (_, index): Level => config.difficulty === 'progressive' ? levels[Math.min(2, Math.floor(index * 3 / config.quantity))] : config.difficulty as Level);
+  const specs: Array<{size: number; start: number; level: Level}> = [];
+  for (let start = 0; start < plan.length;) {
+    let size = 1;
+    while (size < 5 && plan[start + size] === plan[start]) size++;
+    specs.push({size, start, level: plan[start]});
+    start += size;
+  }
+  const generateBatch = async ({size, start, level}: {size: number; start: number; level: Level}, batchIndex: number): Promise<Question[]> => {
+    const prompt = `Crie ${size} questões AUTORAIS, originais e diferentes das demais, em português do Brasil. Lote ${batchIndex + 1} de ${specs.length}. Não atribua as questões a banca ou prova oficial. Concurso: ${config.concurso}; cargo: ${config.cargo}; estilo da banca: ${config.banca}; disciplina: ${config.subject}; assunto: ${config.topic || 'variado'}; dificuldade: ${level}. Edital fornecido: ${config.edital || 'não fornecido'}. Evite repetir estes enunciados: ${JSON.stringify(recent)}. Cada questão deve ter exatamente ${optionCount} alternativas, uma única resposta correta, explicação didática acessível, fundamentação teórica, um comentário para CADA alternativa e uma dica de memorização. Evite conteúdo jurídico, citações legais, alternativas ambíguas e repetição. Responda só JSON: {"questions":[{"question":"...","options":["..."],"correctAnswer":0,"explanation":"...","theory":"...","optionComments":["..."],"memoryTip":"...","topic":"..."}]}.`;
     const payload = await aiJson(provider, key, prompt);
     const items: unknown = payload?.questions;
     if (!Array.isArray(items) || items.length !== size) fail('A IA retornou uma quantidade incorreta de questões.', 502);
     return (items as unknown[]).map((value: unknown, index: number): Question => {
       const q = value as Record<string, unknown>;
       if (!q || typeof q.question !== 'string' || !q.question.trim() || q.question.length > 5000 || !Array.isArray(q.options) || q.options.length !== optionCount || q.options.some(item => typeof item !== 'string' || !item.trim() || item.length > 1000) || !Number.isInteger(q.correctAnswer) || (q.correctAnswer as number) < 0 || (q.correctAnswer as number) >= optionCount || typeof q.explanation !== 'string' || !q.explanation.trim() || typeof q.theory !== 'string' || !q.theory.trim() || !Array.isArray(q.optionComments) || q.optionComments.length !== optionCount || q.optionComments.some(item => typeof item !== 'string' || !item.trim()) || typeof q.memoryTip !== 'string' || !q.memoryTip.trim()) fail('A IA retornou uma questão incompleta.', 502);
-      return {id: `q${batchIndex * 5 + index + 1}`, question: clean(q.question, 5000), options: (q.options as string[]).map(option => clean(option, 1000)), correctAnswer: q.correctAnswer as number, explanation: clean(q.explanation, 3000), theory: clean(q.theory, 3000), optionComments: (q.optionComments as string[]).map(comment => clean(comment, 1000)), memoryTip: clean(q.memoryTip, 1000), subject: config.subject, topic: clean(q.topic, 100) || config.topic || 'Geral', difficulty: config.difficulty, source: 'generated_ai'};
+      return {id: `q${start + index + 1}`, question: clean(q.question, 5000), options: (q.options as string[]).map(option => clean(option, 1000)), correctAnswer: q.correctAnswer as number, explanation: clean(q.explanation, 3000), theory: clean(q.theory, 3000), optionComments: (q.optionComments as string[]).map(comment => clean(comment, 1000)), memoryTip: clean(q.memoryTip, 1000), subject: config.subject, topic: clean(q.topic, 100) || config.topic || 'Geral', difficulty: level, source: 'generated_ai'};
     });
   };
   const batches: Question[][] = [];
-  for (let i = 0; i < sizes.length; i += 2) batches.push(...await Promise.all(sizes.slice(i, i + 2).map((size, offset) => generateBatch(size, i + offset))));
+  for (let i = 0; i < specs.length; i += 2) batches.push(...await Promise.all(specs.slice(i, i + 2).map((spec, offset) => generateBatch(spec, i + offset))));
   const questions = batches.flat();
   const seen = new Set(recent.map(normalizeQuestion));
   for (const q of questions) {
@@ -73,7 +82,7 @@ async function handleStart(client: ReturnType<typeof db>, input: Record<string, 
   const mode = input.mode;
   const difficulty = input.difficulty;
   const quantity = input.quantity;
-  if (!['learning', 'exam'].includes(mode as string) || !['basic', 'intermediate', 'advanced'].includes(difficulty as string) || !Number.isInteger(quantity) || (quantity as number) < 1 || (quantity as number) > 40) fail('Configuração de estudo inválida.');
+  if (!['learning', 'exam'].includes(mode as string) || !['basic', 'intermediate', 'advanced', 'progressive'].includes(difficulty as string) || !Number.isInteger(quantity) || (quantity as number) < 1 || (quantity as number) > 40) fail('Configuração de estudo inválida.');
   const config: Config = {mode: mode as Config['mode'], difficulty: difficulty as Config['difficulty'], quantity: quantity as number, subject: clean(input.subject, 100), topic: clean(input.topic, 100), concurso: clean(input.concurso, 100), cargo: clean(input.cargo, 100), banca: clean(input.banca, 100) || 'Outra', edital: clean(input.edital, 4000), useHistory: input.useHistory !== false};
   if (!config.concurso || !config.subject) fail('Informe concurso e disciplina.');
   if (isLegalSubject(`${config.subject} ${config.topic} ${config.edital}`)) fail('Questões jurídicas aguardam validação de fontes legais. Escolha outra disciplina por enquanto.');

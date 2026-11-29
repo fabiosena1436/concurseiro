@@ -34,7 +34,7 @@ O painel mostra totais, aproveitamento por disciplina, sessões recentes e um at
 ## Limites conhecidos
 
 - Questões de direito ou legislação são bloqueadas até existir verificação de fontes oficiais. Nenhum texto jurídico gerado por IA é apresentado como validado.
-- O ajuste de dificuldade durante uma mesma sessão, a comparação semântica de enunciados, o professor virtual e a leitura de apostilas do candidato ainda não estão implementados.
+- No modo Aprendizado com dificuldade Progressiva, a próxima questão é escolhida de um conjunto pré-gerado de níveis básico, intermediário e avançado de acordo com o acerto ou erro. A comparação semântica de enunciados e o professor virtual ainda não estão implementados. Somente o administrador pode inserir materiais no acervo.
 - Questões publicadas no acervo têm gabarito público na consulta de detalhes; por isso o Modo Prova usa questões autorais geradas no backend privado.
 - A descoberta de fontes e o Telegram só funcionam online depois da migração, dos segredos, da publicação da Edge Function e da configuração do webhook. O bot não publica provas nem questões automaticamente.
 

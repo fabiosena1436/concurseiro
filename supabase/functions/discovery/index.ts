@@ -205,8 +205,8 @@ async function adminAction(action: string, data: Record<string, unknown>, uid: s
       await telegram('setWebhook', {url, secret_token: secret, allowed_updates: ['message', 'channel_post'], drop_pending_updates: false});
       return {connected: true};
     }
-    const result = await telegram('getWebhookInfo');
-    return {connected: result.url === url, pending: Number(result.pending_update_count ?? 0), lastError: clean(result.last_error_message, 300)};
+    const [result, bot] = await Promise.all([telegram('getWebhookInfo'), telegram('getMe')]);
+    return {connected: result.url === url, pending: Number(result.pending_update_count ?? 0), lastError: clean(result.last_error_message, 300), botUsername: clean(bot.username, 100)};
   }
   throw new Error('Ação desconhecida.');
 }

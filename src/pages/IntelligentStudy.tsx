@@ -2,6 +2,7 @@ import {useEffect, useRef, useState} from 'react';
 import {Link, useNavigate, useParams, useSearchParams} from 'react-router-dom';
 import {Alert, Box, Button, Card, CardContent, Checkbox, Chip, Container, FormControl, FormControlLabel, InputLabel, MenuItem, Radio, RadioGroup, Select, Stack, TextField, Typography} from '@mui/material';
 import {answerStudy, finishStudy, getStudy, markStudyQuestion, startStudy} from '../services/studyService';
+import {nextProgressiveIndex} from '../../supabase/functions/_shared/studyCore.mjs';
 import type {StudyConfig, StudyQuestion, StudySession} from '../types/study';
 
 const initialConfig: StudyConfig = {mode: 'learning', concurso: '', cargo: '', banca: 'Outra', subject: '', topic: '', quantity: 10, difficulty: 'intermediate', edital: '', useHistory: true};
@@ -30,7 +31,7 @@ export function IntelligentStudy() {
       {field('concurso', 'Concurso', true)}{field('cargo', 'Cargo')}{field('banca', 'Banca organizadora')}{field('subject', 'Disciplina', true)}{field('topic', 'Assunto (opcional)')}
       <Stack direction={{xs: 'column', sm: 'row'}} gap={2}>
         <TextField type="number" label="Quantidade de questões" value={config.quantity} onChange={e => setConfig({...config, quantity: Number(e.target.value)})} inputProps={{min: 1, max: 40}} helperText="Sugestões: 5, 10, 20 ou 40. Escolha de 1 a 40." fullWidth required/>
-        <FormControl fullWidth><InputLabel id="study-difficulty">Dificuldade</InputLabel><Select labelId="study-difficulty" label="Dificuldade" value={config.difficulty} onChange={e => setConfig({...config, difficulty: e.target.value as StudyConfig['difficulty']})}><MenuItem value="basic">Básico</MenuItem><MenuItem value="intermediate">Intermediário</MenuItem><MenuItem value="advanced">Avançado</MenuItem></Select></FormControl>
+        <FormControl fullWidth><InputLabel id="study-difficulty">Dificuldade</InputLabel><Select labelId="study-difficulty" label="Dificuldade" value={config.difficulty} onChange={e => setConfig({...config, difficulty: e.target.value as StudyConfig['difficulty']})}><MenuItem value="basic">Básico</MenuItem><MenuItem value="intermediate">Intermediário</MenuItem><MenuItem value="advanced">Avançado</MenuItem><MenuItem value="progressive">Progressivo</MenuItem></Select></FormControl>
       </Stack>
       <TextField label="Conteúdo do edital (opcional)" value={config.edital} onChange={e => setConfig({...config, edital: e.target.value})} multiline minRows={3} inputProps={{maxLength: 4000}}/>
       <FormControlLabel control={<Checkbox checked={config.useHistory} onChange={e => setConfig({...config, useHistory: e.target.checked})}/>} label="Usar meu histórico para escolher assuntos e evitar repetições"/>
@@ -58,12 +59,12 @@ export function IntelligentStudySession() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const autoFinished = useRef(false);
-  useEffect(() => {autoFinished.current = false; setSession(null); setIndex(0); setDrafts({}); setFeedback({}); setMarks([]); setClock(''); setError(''); void getStudy(id).then(data => {setSession(data); setDrafts(data.selectedAnswers); setFeedback(data.feedback ?? {}); setMarks(data.markedForReview);}).catch(e => setError(message(e)));}, [id]);
+  useEffect(() => {autoFinished.current = false; setSession(null); setIndex(0); setDrafts({}); setFeedback({}); setMarks([]); setClock(''); setError(''); void getStudy(id).then(data => {setSession(data); setDrafts(data.selectedAnswers); setFeedback(data.feedback ?? {}); setMarks(data.markedForReview); if (data.mode === 'learning') {const next = data.questions.findIndex(item => data.selectedAnswers[item.id] === undefined); if (next >= 0) setIndex(next);}}).catch(e => setError(message(e)));}, [id]);
   useEffect(() => {if (!session?.deadlineAt || session.status === 'completed') return; const tick = () => setClock(formatRemaining(session.deadlineAt)); tick(); const timer = window.setInterval(tick, 1000); return () => window.clearInterval(timer);}, [session]);
   const submitAnswer = async (q: StudyQuestion) => {
     if (drafts[q.id] === undefined) return;
     setBusy(true); setError('');
-    try {const result = await answerStudy(id, q.id, drafts[q.id]); if (session?.mode === 'learning' && 'correctAnswer' in result) setFeedback({...feedback, [q.id]: result}); else setSession({...session!, selectedAnswers: {...session!.selectedAnswers, [q.id]: drafts[q.id]}});} catch (e) {setError(message(e));} finally {setBusy(false);}
+    try {const result = await answerStudy(id, q.id, drafts[q.id]); if (session?.mode === 'learning' && 'correctAnswer' in result) setFeedback({...feedback, [q.id]: result}); setSession({...session!, selectedAnswers: {...session!.selectedAnswers, [q.id]: drafts[q.id]}});} catch (e) {setError(message(e));} finally {setBusy(false);}
   };
   const finish = async () => {setBusy(true); setError(''); try {setSession(await finishStudy(id));} catch (e) {setError(message(e));} finally {setBusy(false);}};
   const toggleMark = async (questionId: string) => {setBusy(true); setError(''); try {setMarks((await markStudyQuestion(id, questionId)).marked);} catch (e) {setError(message(e));} finally {setBusy(false);}};
@@ -73,6 +74,9 @@ export function IntelligentStudySession() {
   const completed = session.status === 'completed';
   const answered = session.mode === 'learning' ? Boolean(feedback[q.id]) : session.selectedAnswers[q.id] !== undefined;
   const correction = completed ? q : feedback[q.id];
+  const progressive = session.mode === 'learning' && session.config.difficulty === 'progressive' && !completed;
+  const nextAdaptive = nextProgressiveIndex(session.questions, new Set(Object.keys(session.selectedAnswers)), index, Boolean(feedback[q.id]?.isCorrect));
+  const previousAnswered = session.questions.map((item, itemIndex) => ({item, itemIndex})).filter(({item, itemIndex}) => itemIndex < index && session.selectedAnswers[item.id] !== undefined).at(-1)?.itemIndex;
   return <Container maxWidth="md" sx={{py: 4}}>
     <Stack direction={{xs: 'column', sm: 'row'}} justifyContent="space-between" alignItems={{sm: 'center'}} gap={1}><Box><Typography variant="overline" color="primary">Concurseiro Inteligente · {session.mode === 'learning' ? 'Aprendizado' : 'Prova'}</Typography><Typography variant="h4" component="h1">{session.config.concurso}</Typography></Box>{!completed && session.mode === 'exam' && <Chip color={clock === '00:00' ? 'error' : 'secondary'} label={`Tempo restante: ${clock}`}/>}</Stack>
     <Typography color="text.secondary" sx={{my: 2}}>{session.config.subject} · Questão {index + 1} de {session.questions.length}</Typography>
@@ -83,8 +87,8 @@ export function IntelligentStudySession() {
       {!completed && session.mode === 'exam' && <Button variant="outlined" disabled={busy || drafts[q.id] === undefined || clock === '00:00'} onClick={() => void submitAnswer(q)}>{answered ? 'Atualizar resposta' : 'Salvar resposta'}</Button>}
       {correction && <Alert severity={correction.isCorrect ? 'success' : 'info'} sx={{mt: 2}}><Typography fontWeight={700}>{correction.isCorrect ? 'Resposta correta' : 'Resposta incorreta'}</Typography><Typography>Sua resposta: {correction.selectedAnswer === null || correction.selectedAnswer === undefined ? 'Não respondida' : correction.options[correction.selectedAnswer]}</Typography><Typography>Gabarito: {correction.options[correction.correctAnswer ?? 0]}</Typography><Typography sx={{mt: 1}}>{correction.explanation}</Typography>{correction.theory && <Typography sx={{mt: 1}}><strong>Fundamentação teórica:</strong> {correction.theory}</Typography>}{correction.optionComments?.map((comment, optionIndex) => <Typography key={optionIndex} variant="body2" sx={{mt: 0.5}}><strong>{String.fromCharCode(65 + optionIndex)}:</strong> {comment}</Typography>)}{correction.memoryTip && <Typography sx={{mt: 1}}><strong>Dica:</strong> {correction.memoryTip}</Typography>}{correction.legalVerification && <Typography variant="caption">{correction.legalVerification}</Typography>}</Alert>}
     </CardContent></Card>
-    <Stack direction="row" flexWrap="wrap" gap={1} sx={{mt: 2}}><Button disabled={index === 0} onClick={() => setIndex(index - 1)}>Anterior</Button><Button disabled={index >= session.questions.length - 1} onClick={() => setIndex(index + 1)}>Próxima</Button>{session.mode === 'exam' && !completed && <Button disabled={busy} onClick={() => void toggleMark(q.id)}>{marks.includes(q.id) ? 'Desmarcar revisão' : 'Marcar para revisão'}</Button>}<Button component={Link} to="/estudo-inteligente">Nova sessão</Button></Stack>
-    <Stack direction="row" flexWrap="wrap" gap={1} sx={{my: 2}}>{session.questions.map((item, questionIndex) => <Chip key={item.id} label={`${questionIndex + 1}${marks.includes(item.id) ? ' ★' : ''}`} onClick={() => setIndex(questionIndex)} color={index === questionIndex ? 'primary' : 'default'} variant={answered && index === questionIndex ? 'filled' : 'outlined'}/>)}</Stack>
+    <Stack direction="row" flexWrap="wrap" gap={1} sx={{mt: 2}}><Button disabled={progressive ? previousAnswered === undefined : index === 0} onClick={() => setIndex(progressive ? previousAnswered ?? index : index - 1)}>Anterior</Button><Button disabled={progressive ? !answered || nextAdaptive === null : index >= session.questions.length - 1} onClick={() => setIndex(progressive ? nextAdaptive ?? index : index + 1)}>Próxima</Button>{session.mode === 'exam' && !completed && <Button disabled={busy} onClick={() => void toggleMark(q.id)}>{marks.includes(q.id) ? 'Desmarcar revisão' : 'Marcar para revisão'}</Button>}<Button component={Link} to="/estudo-inteligente">Nova sessão</Button></Stack>
+    <Stack direction="row" flexWrap="wrap" gap={1} sx={{my: 2}}>{session.questions.map((item, questionIndex) => <Chip key={item.id} label={`${questionIndex + 1}${marks.includes(item.id) ? ' ★' : ''}`} onClick={progressive && session.selectedAnswers[item.id] === undefined && questionIndex !== index ? undefined : () => setIndex(questionIndex)} color={index === questionIndex ? 'primary' : 'default'} variant={answered && index === questionIndex ? 'filled' : 'outlined'}/>)}</Stack>
     {!completed && <Button variant="contained" color="secondary" disabled={busy} onClick={() => void finish()}>Finalizar {session.mode === 'exam' ? 'prova' : 'estudo'}</Button>}
     {completed && <Button component={Link} to="/dashboard" sx={{ml: 1}}>Ver dashboard</Button>}
   </Container>;

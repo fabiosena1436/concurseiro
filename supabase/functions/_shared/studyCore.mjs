@@ -44,3 +44,18 @@ export const masteryLevel = (recent, minimum = 5, thresholds = [50, 70, 85, 95],
 export const normalizeQuestion = value => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('pt-BR').replace(/[^a-z0-9]+/g, ' ').trim();
 
 export const isLegalSubject = value => /direito|jur[ií]dic|legisla|constitui|\bleis?\b/i.test(value);
+
+export const nextProgressiveIndex = (questions, answeredIds, currentIndex, isCorrect) => {
+  const rank = {basic: 0, intermediate: 1, advanced: 2};
+  const current = questions[currentIndex];
+  if (!current) return null;
+  const target = Math.max(0, Math.min(2, rank[current.difficulty] + (isCorrect ? 1 : -1)));
+  let best = null;
+  let distance = Infinity;
+  questions.forEach((question, index) => {
+    if (answeredIds.has(question.id) || index === currentIndex) return;
+    const nextDistance = Math.abs(rank[question.difficulty] - target);
+    if (nextDistance < distance) {best = index; distance = nextDistance;}
+  });
+  return best;
+};

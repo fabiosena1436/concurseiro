@@ -51,3 +51,17 @@ test('normalização evita repetição com acentos e pontuação', async () => {
   assert.equal(isLegalSubject('Direito Administrativo'), true);
   assert.equal(isLegalSubject('Matemática'), false);
 });
+
+test('dificuldade progressiva sobe após acerto e desce após erro', async () => {
+  const {nextProgressiveIndex} = await core;
+  const pool = [
+    {id: 'q1', difficulty: 'basic'},
+    {id: 'q2', difficulty: 'basic'},
+    {id: 'q3', difficulty: 'intermediate'},
+    {id: 'q4', difficulty: 'advanced'},
+  ];
+  assert.equal(nextProgressiveIndex(pool, new Set(['q1']), 0, true), 2);
+  assert.equal(nextProgressiveIndex(pool, new Set(['q1', 'q3']), 2, false), 1);
+  assert.equal(nextProgressiveIndex(pool, new Set(['q1', 'q2', 'q3']), 2, true), 3);
+  assert.equal(nextProgressiveIndex(pool, new Set(pool.map(q => q.id)), 3, true), null);
+});
