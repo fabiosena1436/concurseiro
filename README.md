@@ -2,7 +2,7 @@
 
 Aplicação React, TypeScript e Firebase para consultar provas anteriores em PDF, estudar questões revisadas, acompanhar treinos e criar simulados personalizados por IA. As questões geradas livremente por IA podem conter erros e não são questões oficiais de bancas.
 
-O módulo **Concurseiro Inteligente** oferece Modo Aprendizado e Modo Prova em `/estudo-inteligente`. Consulte [a arquitetura, os dados e os limites da primeira entrega](docs/concurseiro-inteligente.md).
+O módulo **Concurseiro Inteligente** oferece Modo Aprendizado e Modo Prova em `/estudo-inteligente`. O acervo de provas, questões, PDFs e treinos usa Supabase Free; o login continua no Firebase. Consulte [a arquitetura, os dados e os limites da entrega](docs/concurseiro-inteligente.md).
 
 ## Acervo de provas e questões revisadas
 
@@ -10,7 +10,7 @@ O painel `/admin/acervo` inclui **Fontes**, uma fila de metadados para análise.
 
 Na aba **Questões e importação**, é possível colar até 180 mil caracteres de uma prova completa. O navegador divide o texto em blocos de até 14 mil caracteres, e a API salva rascunhos por bloco. Repita a operação após uma falha: blocos idênticos reutilizam os rascunhos já gravados. O PDF pode ser anexado à prova; a extração direta do arquivo ainda requer uma etapa própria de implementação. Na página de uma questão publicada, usuários autenticados podem pedir até 20 dicas de IA por dia.
 
-O bot do Telegram e a pesquisa automática estão preparados, mas a implantação foi pausada para respeitar a exigência de APIs gratuitas sem cartão. A busca usa Tavily Free e o disparo diário pode usar cron-job.org; o backend Firebase Functions atual exige Blaze. Veja [as APIs escolhidas, cadastros e limites](docs/ativacao-descoberta.md).
+O bot do Telegram e a pesquisa automática usam uma Edge Function no Supabase Free. A busca usa Tavily Free e o disparo diário pode usar cron-job.org. A função está publicada, mas as credenciais Tavily/Telegram e o webhook precisam ser configurados para ativar essas integrações. Veja [as APIs escolhidas, cadastros e limites](docs/ativacao-descoberta.md).
 
 A reformulação acrescenta `/provas`, `/questoes`, `/treinos` e `/admin/acervo`. O catálogo de metadados, PDFs publicados e questões revisadas é público. O treino e seu histórico exigem login. Os simulados gerados livremente por IA permanecem separados do banco revisado.
 
@@ -22,7 +22,7 @@ A aba **Taxonomia** permite definir grafias preferidas para bancas, concursos, �
 
 Os filtros combináveis são exatos, sem distinção de maiúsculas. A busca por título da prova aceita uma palavra entre as oito primeiras do título, também sem acentos. As consultas públicas são paginadas em lotes de 20, e os treinos aceitam de 1 a 50 questões. O primeiro corte não inclui mídia própria por questão: material com imagem, tabela ou fórmula incompleta deve permanecer em rascunho com aviso até que possa ser transcrito corretamente. O limite de PDFs e de questões por treino pode ser alterado no código após validação com acervo real.
 
-Antes de publicar, implante em conjunto Firestore, índices, Storage e Functions: `firebase deploy --only firestore,storage,functions --project simulado-concurso-ia`. A aplicação depende das funções `catalogApi` e `catalogPdf`; os PDFs publicados são servidos pela segunda função, que verifica se a prova continua publicada a cada acesso. A chave `GEMINI_API_KEY` permanece apenas nas Functions. Teste com uma prova real e questões de múltipla escolha e certo ou errado. A revisão de direitos de disponibilização de cada PDF continua sendo responsabilidade do administrador.
+O novo catálogo usa as migrações SQL e a Edge Function `catalog` do Supabase. Os PDFs ficam em bucket privado; a função libera um link temporário apenas para provas publicadas ou para o administrador. A chave `GEMINI_API_KEY` fica somente nos segredos do servidor. Teste com uma prova real e questões de múltipla escolha e certo ou errado. A revisão dos direitos de disponibilização de cada PDF continua sendo responsabilidade do administrador. As coleções antigas do Firestore não são removidas.
 
 ## Fluxo
 
@@ -77,7 +77,7 @@ OPENROUTER_API_KEY="disabled"
 ADMIN_EMAILS="seu_email_administrativo"
 ```
 
-Substitua `disabled` pela chave correspondente quando a criar, preservando `GEMINI_API_KEY` e `ADMIN_EMAILS` existentes. Não compartilhe o arquivo nem cole chaves em conversas ou no Git. Depois de salvar, execute `firebase deploy --only functions --project simulado-concurso-ia` e entre no painel **Admin → IA** para selecionar a chave configurada. Uma chave nova exige novo deploy das Functions. Se for necessário manter chaves fora das variáveis de ambiente, migre esses parâmetros para o Secret Manager do Firebase antes de usá-los em equipe.
+Substitua `disabled` pela chave correspondente quando a criar, preservando `GEMINI_API_KEY` e `ADMIN_EMAILS` existentes. Não compartilhe o arquivo nem cole chaves em conversas ou no Git. Esse arquivo é local: editá-lo não muda as funções Firebase já publicadas. O novo catálogo e o estudo inteligente leem `GEMINI_API_KEY` dos segredos do Supabase. O painel **Admin → IA** e a geração dos simulados antigos continuam ligados à Function Firebase existente; uma troca da chave somente no arquivo local não atualiza essa Function.
 
 ## Administração
 

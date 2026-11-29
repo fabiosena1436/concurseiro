@@ -1,8 +1,7 @@
-import {getStorage, ref, uploadBytes} from 'firebase/storage';
 import {auth} from './firebase';
 import type {BankAttempt, BankAttemptSummary, BankQuestion, CatalogFilters, DiscoverySettings, Paper, SourceCandidate, Taxonomy, TelegramInboxItem} from '../types/catalog';
 
-const endpoint = 'https://us-central1-simulado-concurso-ia.cloudfunctions.net/catalogApi';
+const endpoint = import.meta.env.VITE_CATALOG_ENDPOINT || 'https://vgykwicsfguwlxztmiqp.supabase.co/functions/v1/catalog';
 const discoveryEndpoint = import.meta.env.VITE_DISCOVERY_ENDPOINT || 'https://vgykwicsfguwlxztmiqp.supabase.co/functions/v1/discovery';
 
 async function discoveryCall<T>(action: string, input: Record<string, unknown> = {}): Promise<T> {
@@ -69,13 +68,14 @@ export const listAttempts = (cursor?: string) => catalogCall<Page<BankAttemptSum
 
 export async function uploadPdf(paperId: string, file: File, name: 'exam' | 'answer'): Promise<string> {
   if ((file.type && file.type !== 'application/pdf') || !file.name.toLowerCase().endsWith('.pdf') || file.size > 20 * 1024 * 1024 || file.size === 0) throw new Error('Selecione um PDF de até 20 MB.');
-  const path = `papers/${paperId}/${name}-${crypto.randomUUID()}.pdf`;
-  await uploadBytes(ref(getStorage(), path), file, {contentType: 'application/pdf'});
+  const {path, uploadUrl} = await catalogCall<{path: string; uploadUrl: string}>('createPdfUpload', {paperId, kind: name});
+  const response = await fetch(uploadUrl, {method: 'PUT', headers: {'Content-Type': 'application/pdf'}, body: file});
+  if (!response.ok) throw new Error('Não foi possível enviar o PDF. Tente novamente.');
   return path;
 }
 
 export const pdfUrl = (path: string) => {
   const match = /^papers\/([A-Za-z0-9_-]+)\/(exam|answer)-[A-Za-z0-9_-]+\.pdf$/.exec(path);
   if (!match) throw new Error('Caminho do PDF inválido.');
-  return `https://us-central1-simulado-concurso-ia.cloudfunctions.net/catalogPdf?id=${encodeURIComponent(match[1])}&kind=${match[2]}`;
+  return `${endpoint}?id=${encodeURIComponent(match[1])}&kind=${match[2]}`;
 };

@@ -8,6 +8,7 @@ interface ImportMetaEnv {
   readonly VITE_MESSAGING_SENDER_ID: string;
   readonly VITE_APP_ID: string;
   readonly VITE_DISCOVERY_ENDPOINT?: string;
+  readonly VITE_CATALOG_ENDPOINT?: string;
   readonly VITE_STUDY_ENDPOINT?: string;
 }
 

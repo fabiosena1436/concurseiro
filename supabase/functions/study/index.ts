@@ -1,6 +1,7 @@
 import {createClient} from 'npm:@supabase/supabase-js@2';
 import {createRemoteJWKSet, jwtVerify} from 'npm:jose@6';
 import {answerDetails, isLegalSubject, normalizeQuestion, readSession} from '../_shared/studyCore.mjs';
+import {aiJson, providerConfig} from '../_shared/ai.mjs';
 
 const projectId = 'simulado-concurso-ia';
 const jwks = createRemoteJWKSet(new URL('https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com'));
@@ -18,14 +19,14 @@ function db() {
   return createClient(env('SUPABASE_URL'), secret, {auth: {persistSession: false, autoRefreshToken: false}});
 }
 
-async function userFromRequest(request: Request) {
+async function userFromRequest(request: Request): Promise<{uid: string; token: string}> {
   const token = request.headers.get('authorization')?.match(/^Bearer\s+(.+)$/i)?.[1];
-  if (!token) fail('Entre na sua conta.', 401);
+  if (!token) throw new ApiError('Entre na sua conta.', 401);
   try {
     const {payload} = await jwtVerify(token, jwks, {issuer: `https://securetoken.google.com/${projectId}`, audience: projectId, algorithms: ['RS256']});
     if (typeof payload.sub !== 'string' || !payload.sub) fail('Sessão de autenticação inválida.', 401);
-    return {uid: payload.sub, token};
-  } catch {fail('Sessão de autenticação inválida.', 401);}
+    return {uid: payload.sub as string, token: token as string};
+  } catch {throw new ApiError('Sessão de autenticação inválida.', 401);}
 }
 
 async function legacyUnlocked(uid: string, token: string) {
@@ -40,30 +41,6 @@ async function legacyUnlocked(uid: string, token: string) {
 type Config = {mode: 'learning' | 'exam'; difficulty: 'basic' | 'intermediate' | 'advanced'; quantity: number; subject: string; topic: string; concurso: string; cargo: string; banca: string; edital: string; useHistory: boolean};
 type Question = {id: string; question: string; options: string[]; correctAnswer: number; explanation: string; theory: string; optionComments: string[]; memoryTip: string; subject: string; topic: string; difficulty: Config['difficulty']; source: 'generated_ai'};
 
-function providerConfig() {
-  const requested = env('STUDY_AI_PROVIDER') || 'gemini';
-  const provider = ['gemini', 'groq', 'openrouter'].includes(requested) ? requested : 'gemini';
-  const key = provider === 'groq' ? env('GROQ_API_KEY') : provider === 'openrouter' ? env('OPENROUTER_API_KEY') : env('GEMINI_API_KEY');
-  if (!key || key === 'disabled') fail('O provedor de IA não está disponível.', 503);
-  return {provider, key};
-}
-
-async function aiJson(provider: string, key: string, prompt: string) {
-  let response: Response;
-  if (provider === 'gemini') {
-    const model = env('GEMINI_MODEL') || 'gemini-3.5-flash-lite';
-    response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({contents: [{role: 'user', parts: [{text: prompt}]}], generationConfig: {responseMimeType: 'application/json'}}), signal: AbortSignal.timeout(30000)});
-  } else {
-    const url = provider === 'groq' ? 'https://api.groq.com/openai/v1/chat/completions' : 'https://openrouter.ai/api/v1/chat/completions';
-    response = await fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json', Authorization: `Bearer ${key}`, ...(provider === 'openrouter' ? {'HTTP-Referer': 'https://concurseiro-beryl.vercel.app', 'X-Title': 'Concurseiro Inteligente'} : {})}, body: JSON.stringify({model: provider === 'groq' ? 'openai/gpt-oss-120b' : 'openrouter/free', messages: [{role: 'system', content: 'Crie questões autorais de concursos. Responda somente JSON válido.'}, {role: 'user', content: prompt}], max_completion_tokens: 4096, ...(provider === 'groq' ? {response_format: {type: 'json_object'}} : {})}), signal: AbortSignal.timeout(30000)});
-  }
-  if (!response.ok) fail(response.status === 429 ? 'A cota gratuita da IA foi atingida.' : 'A IA está indisponível no momento.', response.status === 429 ? 429 : 503);
-  const body = await response.json();
-  const raw = provider === 'gemini' ? body?.candidates?.[0]?.content?.parts?.map((part: {text?: string}) => part.text || '').join('') : body?.choices?.[0]?.message?.content;
-  if (typeof raw !== 'string' || !raw.trim()) fail('A IA retornou uma resposta vazia.', 502);
-  try {return JSON.parse(raw);} catch {fail('A IA retornou questões em formato inválido.', 502);}
-}
-
 async function generateQuestions(config: Config, recent: string[]): Promise<Question[]> {
   const {provider, key} = providerConfig();
   const optionCount = config.banca === 'Cespe/Cebraspe' ? 2 : 5;
@@ -73,7 +50,7 @@ async function generateQuestions(config: Config, recent: string[]): Promise<Ques
     const payload = await aiJson(provider, key, prompt);
     const items: unknown = payload?.questions;
     if (!Array.isArray(items) || items.length !== size) fail('A IA retornou uma quantidade incorreta de questões.', 502);
-    return items.map((value: unknown, index): Question => {
+    return (items as unknown[]).map((value: unknown, index: number): Question => {
       const q = value as Record<string, unknown>;
       if (!q || typeof q.question !== 'string' || !q.question.trim() || q.question.length > 5000 || !Array.isArray(q.options) || q.options.length !== optionCount || q.options.some(item => typeof item !== 'string' || !item.trim() || item.length > 1000) || !Number.isInteger(q.correctAnswer) || (q.correctAnswer as number) < 0 || (q.correctAnswer as number) >= optionCount || typeof q.explanation !== 'string' || !q.explanation.trim() || typeof q.theory !== 'string' || !q.theory.trim() || !Array.isArray(q.optionComments) || q.optionComments.length !== optionCount || q.optionComments.some(item => typeof item !== 'string' || !item.trim()) || typeof q.memoryTip !== 'string' || !q.memoryTip.trim()) fail('A IA retornou uma questão incompleta.', 502);
       return {id: `q${batchIndex * 5 + index + 1}`, question: clean(q.question, 5000), options: (q.options as string[]).map(option => clean(option, 1000)), correctAnswer: q.correctAnswer as number, explanation: clean(q.explanation, 3000), theory: clean(q.theory, 3000), optionComments: (q.optionComments as string[]).map(comment => clean(comment, 1000)), memoryTip: clean(q.memoryTip, 1000), subject: config.subject, topic: clean(q.topic, 100) || config.topic || 'Geral', difficulty: config.difficulty, source: 'generated_ai'};
@@ -196,8 +173,9 @@ Deno.serve(async request => {
     return reply({data: await handle(db(), input, uid, token)});
   } catch (error) {
     const known = ['Sessão não encontrada.', 'Sessão já concluída.', 'O tempo da prova terminou. Finalize a sessão.', 'Resposta inválida.', 'Questão inválida.', 'Prova não encontrada.', 'Prova já concluída.'];
-    const status = error instanceof ApiError ? error.status : known.includes(error instanceof Error ? error.message : '') ? 409 : 503;
-    const message = error instanceof ApiError || (error instanceof Error && known.includes(error.message)) ? error.message : 'Não foi possível concluir a operação. Tente novamente.';
+    const aiMessages = ['A cota gratuita da IA foi atingida.', 'A IA está indisponível no momento.', 'A IA retornou uma resposta vazia.', 'A IA retornou JSON inválido.'];
+    const status = error instanceof ApiError ? error.status : error instanceof Error && known.includes(error.message) ? 409 : error instanceof Error && aiMessages.includes(error.message) && 'status' in error && Number.isInteger(error.status) ? Number(error.status) : 503;
+    const message = error instanceof ApiError || (error instanceof Error && [...known, ...aiMessages].includes(error.message)) ? error.message : 'Não foi possível concluir a operação. Tente novamente.';
     console.error('Study request failed:', error instanceof Error ? error.message : error);
     return reply({error: {message}}, status);
   }

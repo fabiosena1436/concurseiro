@@ -116,7 +116,7 @@ async function webhook(request: Request) {
 async function cron(request: Request) {
   const key = env('DISCOVERY_CRON_KEY');
   if (!key || !equal(request.headers.get('x-discovery-cron-key') ?? '', key)) return reply({error: 'Unauthorized'}, 401);
-  const settings = requireData(await db().from('discovery_settings').select('*').eq('id', true).single());
+  const settings = requireData(await db().from('discovery_settings').select('*').eq('id', true).single()) as Record<string, any>;
   if (!settings.enabled) return reply({skipped: 'disabled'});
   const terms = Array.isArray(settings.terms) ? settings.terms.filter((x: unknown) => typeof x === 'string' && x.length >= 3).slice(0, 5) : [];
   if (!terms.length) return reply({skipped: 'no-terms'});
@@ -142,12 +142,12 @@ const inbox = (row: Record<string, unknown>) => ({id: String(row.id), fromId: ro
 async function adminAction(action: string, data: Record<string, unknown>, uid: string) {
   const client = db();
   if (action === 'getDiscoverySettings') {
-    const row = requireData(await client.from('discovery_settings').select('*').eq('id', true).single());
+    const row = requireData(await client.from('discovery_settings').select('*').eq('id', true).single()) as Record<string, any>;
     return {enabled: row.enabled, terms: row.terms, lastRunAt: row.last_run_at};
   }
   if (action === 'saveDiscoverySettings') {
     if (!Array.isArray(data.terms) || data.terms.length > 5 || data.terms.some(x => typeof x !== 'string' || x.trim().length < 3 || x.length > 120)) throw new Error('Informe até cinco temas de busca.');
-    const row = requireData(await client.from('discovery_settings').update({enabled: data.enabled === true, terms: [...new Set((data.terms as string[]).map(x => x.trim()))], updated_at: new Date().toISOString(), updated_by: uid}).eq('id', true).select().single());
+    const row = requireData(await client.from('discovery_settings').update({enabled: data.enabled === true, terms: [...new Set((data.terms as string[]).map(x => x.trim()))], updated_at: new Date().toISOString(), updated_by: uid}).eq('id', true).select().single()) as Record<string, any>;
     return {enabled: row.enabled, terms: row.terms, lastRunAt: row.last_run_at};
   }
   if (action === 'importSourceCandidates') {
@@ -167,13 +167,14 @@ async function adminAction(action: string, data: Record<string, unknown>, uid: s
     const cursor = clean(data.cursor, 100);
     let query = client.from(table).select('*').order(table === 'source_candidates' ? 'discovered_at' : 'received_at', {ascending: false}).order('id', {ascending: false}).limit(51);
     if (cursor) {
-      const previous = requireData(await client.from(table).select('*').eq('id', cursor).single());
+      const previous = requireData(await client.from(table).select('*').eq('id', cursor).single()) as Record<string, any>;
       const timestamp = table === 'source_candidates' ? previous.discovered_at : previous.received_at;
       const column = table === 'source_candidates' ? 'discovered_at' : 'received_at';
       query = query.or(`${column}.lt.${timestamp},and(${column}.eq.${timestamp},id.lt.${cursor})`);
     }
     const rows = requireData(await query) as Record<string, unknown>[];
-    return {items: rows.slice(0, 50).map(table === 'source_candidates' ? candidate : inbox), nextCursor: rows.length > 50 ? String(rows[49].id) : null};
+    const items = table === 'source_candidates' ? rows.slice(0, 50).map(candidate) : rows.slice(0, 50).map(inbox);
+    return {items, nextCursor: rows.length > 50 ? String(rows[49].id) : null};
   }
   if (action === 'reviewSourceCandidate') {
     const id = clean(data.id, 100), status = clean(data.status, 20);

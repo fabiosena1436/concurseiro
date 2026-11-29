@@ -5,3 +5,6 @@ verify_jwt = false # Firebase ID tokens are verified in the function using Googl
 
 [functions.study]
 verify_jwt = false # Firebase ID tokens are verified in the function using Google's JWKS.
+
+[functions.catalog]
+verify_jwt = false # Firebase ID tokens are verified in the function using Google's JWKS.

@@ -1,24 +1,24 @@
 ﻿# Concurseiro Inteligente — integração sem cartão
 
-O novo módulo usa Firebase Auth para identificar candidatos e Supabase Edge/Postgres para guardar sessões, gabaritos e perfis privados. As provas, questões revisadas e treinos anteriores continuam no Firebase e usam as telas e serviços existentes. Não há uma segunda autenticação.
+O módulo usa Firebase Auth para identificar candidatos e Supabase Edge/Postgres para guardar sessões, gabaritos, perfis e o novo acervo. As telas de provas, questões revisadas e treinos continuam na plataforma. Não há uma segunda autenticação. Os dados antigos no Firestore não são apagados pela migração; se houver provas ou questões ali, ainda precisam de importação para o novo acervo.
 
 ## Estado desta entrega
 
 | Recurso | Integração no código | Serviço online necessário |
 | --- | --- | --- |
-| Cadastro de provas, PDFs, questões, importação e treinos | Telas e API do catálogo Firebase preservadas | `catalogApi` e `catalogPdf` existentes devem estar publicados |
-| Busca de fontes e caixa do Telegram | Aba **Fontes** do painel administrativo chama `discovery` | Migração de descoberta, segredos, Edge Function e webhook |
-| Aprendizado, Modo Prova e painel adaptativo | Novas rotas e chamada à Edge Function `study` | Migração de estudo, segredo de IA e Edge Function |
+| Cadastro de provas, PDFs, questões, importação e treinos | Telas existentes ligadas à nova função `catalog` | Migração do catálogo e Edge Function `catalog` |
+| Busca de fontes e caixa do Telegram | Aba **Fontes** do painel administrativo chama `discovery` | Segredos Tavily/Telegram e webhook ainda pendentes |
+| Aprendizado, Modo Prova e painel adaptativo | Novas rotas e chamada à Edge Function `study` | Publicação do frontend e teste com usuário real |
 
-O código e as migrações foram validados localmente. Sem publicar os serviços no projeto Supabase e testar com uma conta real, as funções novas ainda não estão disponíveis no site online. A migração de estudo não altera nem remove coleções Firebase existentes.
+As três migrações e as Edge Functions `discovery`, `study` e `catalog` foram aplicadas no projeto Supabase `concurseiro` em 28/11/2026. O frontend ainda exige publicação e teste com uma conta real. A migração não altera nem remove coleções Firebase existentes.
 
 ## Instalação
 
-1. Execute as migrações SQL `20261125000000_discovery.sql` e `20261128000000_study.sql` no projeto Supabase `vgykwicsfguwlxztmiqp`.
-2. Configure os segredos da Edge Function `study`: `GEMINI_API_KEY` e `GEMINI_MODEL`; opcionalmente `STUDY_AI_PROVIDER` (`gemini`, `groq` ou `openrouter`) e a chave correspondente. `SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY` devem estar disponíveis somente no ambiente servidor. Nunca coloque essas chaves no frontend.
-3. Publique as funções `discovery` e `study` com `supabase functions deploy discovery --use-api` e `supabase functions deploy study --use-api`. A verificação JWT padrão está desativada em `supabase/config.toml` porque as funções verificam tokens Firebase via chaves públicas do Google.
+1. As migrações SQL `20261125000000_discovery.sql`, `20261128000000_study.sql` e `20261128000001_catalog.sql` já foram aplicadas no projeto Supabase `vgykwicsfguwlxztmiqp`.
+2. Os segredos `GEMINI_API_KEY`, `GEMINI_MODEL` e `STUDY_AI_PROVIDER` foram cadastrados no projeto Supabase por autorização do proprietário, sem incluir o valor no Git. `SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY` são fornecidos pelo Supabase ao servidor. Nunca coloque essas chaves no frontend.
+3. As funções `discovery`, `study` e `catalog` foram publicadas com `--no-verify-jwt`, pois verificam tokens Firebase via chaves públicas do Google. Para republicar: `supabase functions deploy discovery study catalog --project-ref vgykwicsfguwlxztmiqp --use-api --no-verify-jwt`.
 4. Configure Tavily e Telegram conforme [ativacao-descoberta.md](ativacao-descoberta.md), conecte o webhook pelo painel administrativo e teste a busca manual.
-5. Publique o frontend com as variáveis públicas da `.env.example`. `VITE_STUDY_ENDPOINT` e `VITE_DISCOVERY_ENDPOINT` apontam para as duas Edge Functions.
+5. Publique o frontend com as variáveis públicas da `.env.example`. `VITE_STUDY_ENDPOINT`, `VITE_DISCOVERY_ENDPOINT` e `VITE_CATALOG_ENDPOINT` apontam para as três Edge Functions.
 
 A migração habilita RLS e retira privilégios diretos de `anon` e `authenticated` nas tabelas de estudo. Apenas a Edge Function com `service_role` acessa os dados após verificar o token Firebase. A Function devolve ao Modo Prova somente enunciado e alternativas até a finalização; a nota e o perfil são calculados por funções SQL transacionais. O Modo Aprendizado revela a correção só da questão confirmada.
 
@@ -35,9 +35,9 @@ O painel mostra totais, aproveitamento por disciplina, sessões recentes e um at
 
 - Questões de direito ou legislação são bloqueadas até existir verificação de fontes oficiais. Nenhum texto jurídico gerado por IA é apresentado como validado.
 - O ajuste de dificuldade durante uma mesma sessão, a comparação semântica de enunciados, o professor virtual e a leitura de apostilas do candidato ainda não estão implementados.
-- Questões publicadas no acervo Firebase possuem gabarito público; por isso o Modo Prova usa questões autorais geradas no backend privado.
+- Questões publicadas no acervo têm gabarito público na consulta de detalhes; por isso o Modo Prova usa questões autorais geradas no backend privado.
 - A descoberta de fontes e o Telegram só funcionam online depois da migração, dos segredos, da publicação da Edge Function e da configuração do webhook. O bot não publica provas nem questões automaticamente.
 
 ## Verificação
 
-Localmente: `npm run type-check`, `npm run lint`, `npm run build`, `npm --prefix functions test` e `node --experimental-strip-types --check supabase/functions/study/index.ts`. Antes da disponibilização, teste as duas Edge Functions publicadas com duas contas, cota, retomada, prazo, entrega duplicada, isolamento por usuário, gabarito e buscas/Telegram. Esta documentação não substitui esses testes de integração.
+Localmente: `npm run type-check`, `npm run lint`, `npm run build`, `npm --prefix functions test`, `deno check` nas três Edge Functions e os testes SQL de estudo/catálogo. O acesso público ao catálogo retornou HTTP 200; a alteração administrativa sem token retornou 403; estudo sem login retornou 401. Antes de disponibilizar o frontend, teste com uma conta administrativa e uma comum: publicação de PDF e questão, cota, retomada, prazo, entrega duplicada, isolamento por usuário, gabarito e buscas/Telegram. Esta documentação não substitui esses testes de integração.

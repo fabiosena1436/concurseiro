@@ -1,0 +1,290 @@
+import {createClient} from 'npm:@supabase/supabase-js@2';
+import {createRemoteJWKSet, jwtVerify} from 'npm:jose@6';
+import {aiJson, providerConfig} from '../_shared/ai.mjs';
+import {attemptQuestion, canonical, clean, emptyTaxonomy, filterKeys, requestedKeys, taxonomyKeys, validPaper, validQuestion, visibleAttempt} from '../_shared/catalogCore.mjs';
+
+type Data = Record<string, any>;
+const projectId = 'simulado-concurso-ia';
+const jwks = createRemoteJWKSet(new URL('https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com'));
+const cors = {'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, content-type', 'Access-Control-Allow-Methods': 'POST, GET, OPTIONS'};
+const env = (name: string) => Deno.env.get(name) || '';
+const now = () => new Date().toISOString();
+const fail = (status: number, message: string): never => {throw Object.assign(new Error(message), {status});};
+const reply = (data: unknown, status = 200) => new Response(JSON.stringify(data), {status, headers: {'Content-Type': 'application/json', ...cors}});
+const checked = <T>(result: {data: T | null; error: {message: string; code?: string} | null}): T => {if (result.error) throw result.error; return result.data as T;};
+const catalog = () => {
+  const secret = env('SUPABASE_SERVICE_ROLE_KEY') || JSON.parse(env('SUPABASE_SECRET_KEYS') || '{}').default;
+  if (!env('SUPABASE_URL') || !secret) fail(503, 'Catálogo não configurado.');
+  return createClient(env('SUPABASE_URL'), secret, {auth: {persistSession: false, autoRefreshToken: false}});
+};
+type Client = ReturnType<typeof catalog>;
+type User = {uid: string; admin: boolean} | null;
+async function userFrom(request: Request): Promise<User> {
+  const token = request.headers.get('authorization')?.match(/^Bearer\s+(.+)$/i)?.[1];
+  if (!token) return null;
+  try {
+    const {payload} = await jwtVerify(token, jwks, {issuer: `https://securetoken.google.com/${projectId}`, audience: projectId, algorithms: ['RS256']});
+    return typeof payload.sub === 'string' && payload.sub ? {uid: payload.sub, admin: payload.admin === true} : null;
+  } catch {return null;}
+}
+const adminOnly = (user: User) => {if (!user?.admin) fail(403, 'Acesso restrito ao administrador.');};
+const signedIn = (user: User) => {if (!user) fail(401, 'Entre na sua conta.');};
+const sha256 = async (value: string) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value)))].map(byte => byte.toString(16).padStart(2, '0')).join('');
+const fingerprint = async (...values: unknown[]) => sha256(values.map(canonical).join('|'));
+const standard = (value: string, entries: string[]) => entries.find(entry => canonical(entry) === canonical(value)) ?? value;
+async function taxonomy(db: Client) {
+  const row = checked((await db.from('catalog_taxonomy').select('data').eq('id', true).single()) as any) as Data;
+  return {...emptyTaxonomy(), ...row.data};
+}
+async function row(db: Client, table: string, id: string) {
+  const result = await db.from(table).select('*').eq('id', id).maybeSingle();
+  return checked(result as any) as Data | null;
+}
+async function verifyPdf(db: Client, path: string) {
+  const {data, error} = await db.storage.from('catalog-pdfs').download(path);
+  if (error || !data || data.size < 5 || data.size > 20 * 1024 * 1024) fail(400, 'Envie um PDF de até 20 MB antes de salvar.');
+  if (new TextDecoder().decode(await data!.slice(0, 5).arrayBuffer()) !== '%PDF-') fail(400, 'Arquivo inválido: o conteúdo não é PDF.');
+}
+async function listed(db: Client, table: string, status: string, filters: Data, cursor: string, limit = 20) {
+  let query = db.from(table).select('id,data').eq('status', status).order('id', {ascending: false}).limit(limit + 1);
+  const keys = requestedKeys(filters);
+  if (keys.length) query = query.contains('filter_keys', keys);
+  if (cursor) query = query.lt('id', cursor);
+  const rows = checked((await query) as any) as Array<{id: string; data: Data}>;
+  return {items: rows.slice(0, limit).map(item => ({...item.data, id: item.id})), nextCursor: rows.length > limit ? rows[limit - 1].id : null};
+}
+async function pdfResponse(request: Request, db: Client, user: User) {
+  const url = new URL(request.url);
+  const id = clean(url.searchParams.get('id'), 100);
+  const kind = url.searchParams.get('kind') === 'answer' ? 'answerKeyPath' : 'pdfPath';
+  const paper = await row(db, 'catalog_papers', id);
+  if (!paper || (paper.status !== 'published' && !user?.admin)) fail(404, 'Prova não encontrada.');
+  const path = paper!.data[kind];
+  if (!path) fail(404, 'PDF não encontrado.');
+  const {data, error} = await db.storage.from('catalog-pdfs').createSignedUrl(path, 60);
+  if (error || !data?.signedUrl) fail(503, 'PDF indisponível.');
+  return new Response(null, {status: 302, headers: {...cors, Location: data!.signedUrl, 'Cache-Control': 'no-store'}});
+}
+
+async function handle(db: Client, action: string, input: Data, user: User): Promise<unknown> {
+  if (action === 'getTaxonomy') return taxonomy(db);
+  if (action === 'saveTaxonomy') {
+    adminOnly(user);
+    const next: Data = {};
+    for (const key of taxonomyKeys) {
+      const values = input.taxonomy?.[key];
+      if (!Array.isArray(values) || values.length > 200) fail(400, 'Taxonomia inválida.');
+      next[key] = values.map((value: unknown) => clean(value, 100)).filter(Boolean).filter((value: string, index: number, all: string[]) => all.findIndex(other => canonical(other) === canonical(value)) === index);
+    }
+    checked((await db.from('catalog_taxonomy').upsert({id: true, data: next, updated_at: now()})) as any);
+    return next;
+  }
+  if (action === 'createPdfUpload') {
+    adminOnly(user);
+    const id = clean(input.paperId, 100);
+    const kind = input.kind === 'answer' ? 'answer' : 'exam';
+    if (!/^[A-Za-z0-9_-]{1,100}$/.test(id)) fail(400, 'ID da prova inválido.');
+    const path = `papers/${id}/${kind}-${crypto.randomUUID()}.pdf`;
+    const {data, error} = await db.storage.from('catalog-pdfs').createSignedUploadUrl(path);
+    if (error || !data?.token) fail(503, 'Não foi possível preparar o envio do PDF.');
+    return {path, token: data!.token, uploadUrl: `${env('SUPABASE_URL')}/storage/v1/object/upload/sign/catalog-pdfs/${path}?token=${encodeURIComponent(data!.token)}`};
+  }
+  if (action === 'adminStats') {
+    adminOnly(user);
+    const count = async (table: string, status: string) => {
+      const result = await db.from(table).select('id', {count: 'exact', head: true}).eq('status', status);
+      if (result.error) throw result.error;
+      return result.count ?? 0;
+    };
+    const [paperDrafts, papersPublished, questionDrafts, questionsPublished, questionsArchived] = await Promise.all([count('catalog_papers', 'draft'), count('catalog_papers', 'published'), count('catalog_questions', 'draft'), count('catalog_questions', 'published'), count('catalog_questions', 'archived')]);
+    return {paperDrafts, papersPublished, questionDrafts, questionsPublished, questionsArchived};
+  }
+  if (action === 'listPapers' || action === 'listQuestions' || action === 'countQuestions') {
+    const table = action === 'listPapers' ? 'catalog_papers' : 'catalog_questions';
+    const status = user?.admin && ['draft', 'archived'].includes(input.status) ? input.status : 'published';
+    const filters = input.filters && typeof input.filters === 'object' && !Array.isArray(input.filters) ? input.filters : {};
+    if (action === 'countQuestions') {
+      let query = db.from('catalog_questions').select('id', {count: 'exact', head: true}).eq('status', 'published');
+      const keys = requestedKeys(filters);
+      if (keys.length) query = query.contains('filter_keys', keys);
+      const result = await query;
+      if (result.error) throw result.error;
+      return {count: result.count ?? 0};
+    }
+    return listed(db, table, status, filters, clean(input.cursor, 100));
+  }
+  if (action === 'getPaper' || action === 'getQuestion') {
+    const paper = action === 'getPaper';
+    const item = await row(db, paper ? 'catalog_papers' : 'catalog_questions', clean(input.id, 100));
+    if (!item || (item.status !== 'published' && !user?.admin)) fail(404, 'Conteúdo não encontrado.');
+    return {...item!.data, id: item!.id};
+  }
+  if (action === 'savePaper') {
+    adminOnly(user);
+    const id = clean(input.id, 100) || crypto.randomUUID();
+    if (!/^[A-Za-z0-9_-]{1,100}$/.test(id)) fail(400, 'ID da prova inválido.');
+    const t = await taxonomy(db);
+    const raw = input.paper ?? {};
+    const p = {...raw, banca: standard(raw.banca, t.bancas), concurso: standard(raw.concurso, t.concursos), orgao: standard(raw.orgao, t.orgaos), tipo: standard(raw.tipo, t.tipos), cargo: standard(raw.cargo, t.cargos), escolaridade: standard(raw.escolaridade, t.escolaridades), materias: Array.isArray(raw.materias) ? raw.materias.map((value: string) => standard(value, t.materias)) : []};
+    if (!validPaper(p) || p.pdfPath !== `papers/${id}/${p.pdfPath?.split('/').at(-1)}` || (p.answerKeyPath && p.answerKeyPath !== `papers/${id}/${p.answerKeyPath.split('/').at(-1)}`)) fail(400, 'Dados ou arquivo da prova inválidos.');
+    if (p.status === 'published' && p.rightsConfirmed !== true) fail(400, 'Confirme o direito de disponibilizar o PDF.');
+    await verifyPdf(db, p.pdfPath);
+    if (p.answerKeyPath) await verifyPdf(db, p.answerKeyPath);
+    const old = await row(db, 'catalog_papers', id);
+    const linked = checked((await db.from('catalog_questions').select('id,data,status').eq('paper_id', id)) as any) as Data[];
+    if (p.status !== 'published' && linked.some(q => q.status === 'published')) fail(409, 'Despublique as questões vinculadas antes de ocultar a prova.');
+    const status = p.status === 'published' ? 'published' : 'draft';
+    const next = {id, title: clean(p.title, 200), year: p.year, banca: clean(p.banca), concurso: clean(p.concurso), orgao: clean(p.orgao), tipo: clean(p.tipo), cargo: clean(p.cargo), escolaridade: clean(p.escolaridade), materias: [...new Set(p.materias.map((value: string) => clean(value)))], pdfPath: p.pdfPath, answerKeyPath: clean(p.answerKeyPath, 200), sourceUrl: clean(p.sourceUrl, 500), attribution: clean(p.attribution, 500), notes: clean(p.notes, 2000), rightsConfirmed: p.rightsConfirmed === true, rightsConfirmedBy: p.rightsConfirmed === true ? user!.uid : null, rightsConfirmedAt: p.rightsConfirmed === true ? now() : null, status, createdAt: old?.data.createdAt ?? now(), updatedAt: now()};
+    const identity = await fingerprint(next.title, next.year, next.banca, next.concurso, next.orgao, next.tipo, next.cargo);
+    const duplicate = checked((await db.from('catalog_papers').select('id').eq('identity_key', identity).maybeSingle()) as any) as Data | null;
+    if (duplicate && duplicate.id !== id) fail(409, 'Já existe uma prova com os mesmos dados de identificação.');
+    checked((await db.from('catalog_papers').upsert({id, data: next, status, identity_key: identity, filter_keys: filterKeys(next, 'paper'), created_at: old?.created_at ?? now(), updated_at: now()})) as any);
+    for (const q of linked) {
+      const changed = {...q.data, banca: next.banca, year: next.year, concurso: next.concurso, tipo: next.tipo, orgao: next.orgao, cargo: next.cargo, escolaridade: next.escolaridade};
+      checked((await db.from('catalog_questions').update({data: changed, filter_keys: filterKeys(changed, 'question')}).eq('id', q.id)) as any);
+    }
+    const replaced = [old?.data.pdfPath !== next.pdfPath ? old?.data.pdfPath : null, old?.data.answerKeyPath !== next.answerKeyPath ? old?.data.answerKeyPath : null].filter((path): path is string => typeof path === 'string' && !!path);
+    if (replaced.length) await db.storage.from('catalog-pdfs').remove(replaced);
+    return {id};
+  }
+  if (action === 'deletePaper') {
+    adminOnly(user);
+    const id = clean(input.id, 100);
+    const paper = await row(db, 'catalog_papers', id);
+    if (!paper) fail(404, 'Prova não encontrada.');
+    const linked = checked((await db.from('catalog_questions').select('id,status').eq('paper_id', id)) as any) as Data[];
+    if (linked.some(q => q.status !== 'archived')) fail(409, 'Arquive todas as questões vinculadas antes de excluir a prova.');
+    if (linked.length) checked((await db.from('catalog_questions').delete().eq('paper_id', id)) as any);
+    checked((await db.from('catalog_import_jobs').delete().eq('paper_id', id)) as any);
+    checked((await db.from('catalog_papers').delete().eq('id', id)) as any);
+    await db.storage.from('catalog-pdfs').remove([paper!.data.pdfPath, paper!.data.answerKeyPath].filter(Boolean));
+    return {id};
+  }
+  if (action === 'saveQuestion') {
+    adminOnly(user);
+    const id = clean(input.id, 100) || crypto.randomUUID();
+    const t = await taxonomy(db);
+    const raw = input.question ?? {};
+    const q = {...raw, subject: standard(raw.subject, t.materias), topic: standard(raw.topic, t.assuntos)};
+    const publishing = q.status === 'published';
+    if (!/^[A-Za-z0-9_-]{1,100}$/.test(id) || !validQuestion(q, publishing)) fail(400, 'Revise a questão, o gabarito e os avisos antes de publicar.');
+    const paper = await row(db, 'catalog_papers', q.paperId);
+    if (!paper || (publishing && paper.status !== 'published')) fail(400, 'Prova de origem inexistente ou não publicada.');
+    const old = await row(db, 'catalog_questions', id);
+    const version = (old?.version ?? 0) + 1;
+    const next = {id, paperId: q.paperId, sourceText: clean(q.sourceText, 20000), number: clean(q.number, 30), page: Number.isInteger(q.page) ? q.page : null, adapted: q.adapted === true, text: clean(q.text, 20000), format: q.format, options: Array.isArray(q.options) ? q.options.slice(0, 5).map((value: unknown) => clean(value, 4000)) : [], correctAnswer: Number.isInteger(q.correctAnswer) ? q.correctAnswer : null, explanation: clean(q.explanation, 20000), observations: clean(q.observations, 2000), correctionReason: clean(q.correctionReason, 500), subject: clean(q.subject), topic: clean(q.topic), banca: paper!.data.banca, year: paper!.data.year, concurso: paper!.data.concurso, tipo: paper!.data.tipo, orgao: paper!.data.orgao, cargo: paper!.data.cargo, escolaridade: paper!.data.escolaridade, status: q.status, warnings: Array.isArray(q.warnings) ? q.warnings.map((value: unknown) => clean(value)).filter(Boolean) : [], version, reviewedBy: publishing ? user!.uid : old?.data.reviewedBy ?? null, reviewedAt: publishing ? now() : old?.data.reviewedAt ?? null, createdAt: old?.data.createdAt ?? now(), updatedAt: now()};
+    const identity = await fingerprint(next.paperId, next.number || next.text);
+    if (publishing) {
+      const duplicate = checked((await db.from('catalog_questions').select('id').eq('identity_key', identity).eq('status', 'published').maybeSingle()) as any) as Data | null;
+      if (duplicate && duplicate.id !== id) fail(409, 'Já existe uma questão publicada com esse número ou enunciado nesta prova.');
+    }
+    if (old) checked((await db.from('catalog_revisions').upsert({question_id: id, version: version - 1, data: {...old.data, savedAt: now(), reason: next.correctionReason || 'Edição administrativa'}})) as any);
+    checked((await db.from('catalog_questions').upsert({id, paper_id: next.paperId, data: next, status: next.status, identity_key: identity, filter_keys: filterKeys(next, 'question'), version, created_at: old?.created_at ?? now(), updated_at: now()})) as any);
+    return {id, version};
+  }
+  if (action === 'deleteQuestion') {
+    adminOnly(user);
+    const id = clean(input.id, 100);
+    const old = await row(db, 'catalog_questions', id);
+    if (!old) fail(404, 'Questão não encontrada.');
+    const version = old!.version + 1;
+    checked((await db.from('catalog_revisions').upsert({question_id: id, version: version - 1, data: {...old!.data, savedAt: now(), reason: 'Arquivamento'}})) as any);
+    const data = {...old!.data, status: 'archived', version, updatedAt: now()};
+    checked((await db.from('catalog_questions').update({data, status: 'archived', filter_keys: filterKeys(data, 'question'), version, updated_at: now()}).eq('id', id)) as any);
+    return {id};
+  }
+  if (action === 'importDrafts') {
+    adminOnly(user);
+    const paperId = clean(input.paperId, 100);
+    const raw = clean(input.raw, 18000);
+    if (typeof input.raw !== 'string' || input.raw.length > 18000 || raw.length < 20 || !(await row(db, 'catalog_papers', paperId))) fail(400, 'Selecione uma prova e cole até 18 mil caracteres.');
+    const jobId = await sha256(`${paperId}|${raw}`);
+    const job = await row(db, 'catalog_import_jobs', jobId);
+    if (job) {
+      const rows = checked((await db.from('catalog_questions').select('id,data').in('id', job.question_ids)) as any) as Data[];
+      return {drafts: rows.map(q => ({...q.data, id: q.id}))};
+    }
+    const {provider, key} = providerConfig();
+    const prompt = `Organize o texto copiado de uma prova em rascunhos. Preserve o sentido original. Não invente trechos, alternativas, explicações nem gabaritos. Cada item deve ter sourceText (trecho exato de origem), text (enunciado limpo), options (strings), format (multiple ou true_false), subject, topic, warnings (lista de problemas; sinalize imagem, tabela, fórmula ou texto incompleto). Responda JSON {"questions":[...]}, máximo 30. Texto:\n${raw}`;
+    const parsed = await aiJson(provider, key, prompt);
+    if (!Array.isArray(parsed?.questions) || !parsed.questions.length) fail(502, 'A IA não identificou questões completas.');
+    const paper = (await row(db, 'catalog_papers', paperId))!.data;
+    const drafts = parsed.questions.slice(0, 30).map((q: Data, index: number) => ({id: `${jobId.slice(0, 30)}-${index}`, paperId, sourceText: clean(q.sourceText, 20000) || raw, text: clean(q.text, 20000), options: Array.isArray(q.options) ? q.options.slice(0, 5).map((value: unknown) => clean(value, 4000)) : [], format: q.format === 'true_false' ? 'true_false' : 'multiple', subject: clean(q.subject), topic: clean(q.topic), warnings: Array.isArray(q.warnings) ? q.warnings.map((value: unknown) => clean(value)).filter(Boolean) : ['Confira a transcrição com o original.'], correctAnswer: null, explanation: '', adapted: false, status: 'draft', version: 1, banca: paper.banca, year: paper.year, concurso: paper.concurso, tipo: paper.tipo, orgao: paper.orgao, cargo: paper.cargo, escolaridade: paper.escolaridade, createdAt: now(), updatedAt: now()}));
+    for (const draft of drafts) checked((await db.from('catalog_questions').upsert({id: draft.id, paper_id: paperId, data: draft, status: 'draft', identity_key: await fingerprint(paperId, draft.text), filter_keys: filterKeys(draft, 'question'), version: 1}, {onConflict: 'id', ignoreDuplicates: true})) as any);
+    checked((await db.from('catalog_import_jobs').upsert({id: jobId, paper_id: paperId, question_ids: drafts.map((q: Data) => q.id)}, {onConflict: 'id', ignoreDuplicates: true})) as any);
+    const saved = checked((await db.from('catalog_questions').select('id,data').in('id', drafts.map((q: Data) => q.id))) as any) as Data[];
+    return {drafts: saved.map(q => ({...q.data, id: q.id}))};
+  }
+  if (action === 'studyHint') {
+    signedIn(user);
+    const question = await row(db, 'catalog_questions', clean(input.questionId, 100));
+    if (!question || question.status !== 'published') fail(404, 'Questão não encontrada.');
+    const day = new Intl.DateTimeFormat('en-CA', {timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit'}).format(new Date());
+    const reserved = checked((await db.rpc('reserve_catalog_hint', {p_user_id: user!.uid, p_day: day})) as any);
+    if (!reserved) fail(429, 'Limite diário de 20 dicas atingido.');
+    try {
+      const {provider, key} = providerConfig();
+      const q = question!.data;
+      const prompt = `Você é um tutor de concursos. Ajude o estudante a raciocinar sobre a questão sem fornecer letra, gabarito ou resposta final. Dê uma pista curta e uma pergunta orientadora. Se depender de lei ou fato atual, peça conferência na fonte atualizada. Responda JSON {"hint":"..."}. Questão: ${clean(q.text, 5000)}. Alternativas: ${JSON.stringify(q.options)}. Matéria: ${clean(q.subject)}; assunto: ${clean(q.topic)}. Pedido: ${clean(input.message, 500) || 'Dê uma primeira dica.'}`;
+      const result = await aiJson(provider, key, prompt);
+      return {hint: clean(result?.hint, 1800)};
+    } catch (error) {await db.rpc('release_catalog_hint', {p_user_id: user!.uid, p_day: day}); throw error;}
+  }
+  if (action === 'startAttempt' || action === 'startFilteredAttempt') {
+    signedIn(user);
+    let questions: Data[] = [];
+    if (action === 'startAttempt') {
+      const ids = Array.isArray(input.questionIds) ? [...new Set(input.questionIds)].filter((id): id is string => typeof id === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(id)) : [];
+      if (!ids.length || ids.length > 50) fail(400, 'Escolha de 1 a 50 questões.');
+      const rows = checked((await db.from('catalog_questions').select('id,data,status').in('id', ids)) as any) as Data[];
+      if (rows.length !== ids.length || rows.some(q => q.status !== 'published')) fail(400, 'Uma das questões não está disponível.');
+      questions = ids.map(id => rows.find(q => q.id === id)!.data);
+    } else {
+      if (!Number.isInteger(input.quantity) || input.quantity < 1 || input.quantity > 50) fail(400, 'Escolha de 1 a 50 questões.');
+      const page = await listed(db, 'catalog_questions', 'published', input.filters ?? {}, '', input.quantity);
+      questions = page.items;
+      if (!questions.length) fail(400, 'Nenhuma questão disponível para esses filtros.');
+    }
+    const id = crypto.randomUUID();
+    const attempt = {id, userId: user!.uid, questionIds: questions.map(q => q.id), snapshot: questions.map(attemptQuestion), answers: {}, status: 'in_progress', createdAt: now()};
+    checked((await db.from('catalog_attempts').insert({id, user_id: user!.uid, data: attempt})) as any);
+    return {id};
+  }
+  if (action === 'getAttempt' || action === 'listAttempts') {
+    signedIn(user);
+    if (action === 'getAttempt') {
+      const attempt = await row(db, 'catalog_attempts', clean(input.id, 100));
+      if (!attempt || (attempt.user_id !== user!.uid && !user?.admin)) fail(404, 'Treino não encontrado.');
+      return visibleAttempt({...attempt!.data, status: attempt!.status});
+    }
+    let query = db.from('catalog_attempts').select('id,data,status').eq('user_id', user!.uid).order('id', {ascending: false}).limit(21);
+    const cursor = clean(input.cursor, 100);
+    if (cursor) query = query.lt('id', cursor);
+    const rows = checked((await query) as any) as Data[];
+    return {items: rows.slice(0, 20).map(q => {const a = q.data; return {id: q.id, userId: a.userId, questionIds: a.questionIds, status: q.status, score: a.score ?? null, timeTaken: a.timeTaken ?? null, createdAt: a.createdAt, completedAt: a.completedAt ?? null};}), nextCursor: rows.length > 20 ? rows[19].id : null};
+  }
+  if (action === 'saveAttempt' || action === 'finishAttempt') {
+    signedIn(user);
+    const result = await db.rpc('save_catalog_attempt', {p_user_id: user!.uid, p_id: clean(input.id, 100), p_answers: input.answers ?? {}, p_finish: action === 'finishAttempt'});
+    return checked(result as any);
+  }
+  fail(400, 'Ação desconhecida.');
+}
+
+Deno.serve(async request => {
+  if (request.method === 'OPTIONS') return new Response(null, {status: 204, headers: cors});
+  try {
+    const db = catalog();
+    const user = await userFrom(request);
+    if (request.method === 'GET') return await pdfResponse(request, db, user);
+    if (request.method !== 'POST') fail(405, 'Método inválido.');
+    const body = await request.json();
+    if (!body?.data || typeof body.data !== 'object' || Array.isArray(body.data)) fail(400, 'Dados inválidos.');
+    return reply({data: await handle(db, clean(body.data.action, 40), body.data, user)});
+  } catch (error) {
+    const status = error && typeof error === 'object' && 'status' in error && Number.isInteger(error.status) ? Number(error.status) : 503;
+    const message = status !== 503 && error instanceof Error ? error.message : 'Não foi possível concluir a operação. Tente novamente.';
+    console.error('Catalog request failed:', error instanceof Error ? error.message : error);
+    return reply({error: {message}}, status);
+  }
+});

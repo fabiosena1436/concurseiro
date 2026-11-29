@@ -19,6 +19,7 @@ functions/.env*
 node_modules
 dist
 dist-ssr
+supabase/.temp/
 *.local
 
 # Editor directories and files
