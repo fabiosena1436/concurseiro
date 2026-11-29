@@ -1,5 +1,5 @@
 import {auth} from './firebase';
-import type {BankAttempt, BankAttemptSummary, BankQuestion, CatalogFilters, DiscoverySettings, Paper, SourceCandidate, Taxonomy, TelegramInboxItem} from '../types/catalog';
+import type {BankAttempt, BankAttemptSummary, BankQuestion, CatalogFilters, DiscoverySettings, Paper, QuestionFacets, SourceCandidate, Taxonomy, TelegramInboxItem} from '../types/catalog';
 
 const endpoint = import.meta.env.VITE_CATALOG_ENDPOINT || 'https://vgykwicsfguwlxztmiqp.supabase.co/functions/v1/catalog';
 const discoveryEndpoint = import.meta.env.VITE_DISCOVERY_ENDPOINT || 'https://vgykwicsfguwlxztmiqp.supabase.co/functions/v1/discovery';
@@ -47,6 +47,7 @@ export const getAiProviderStatus = () => catalogCall<{configured: string[]}>('ai
 export const startAttempt = (questionIds: string[]) => catalogCall<{id: string}>('startAttempt', {questionIds});
 export const startFilteredAttempt = (filters: CatalogFilters, quantity: number) => catalogCall<{id: string}>('startFilteredAttempt', {filters, quantity});
 export const countQuestions = (filters: CatalogFilters) => catalogCall<{count: number}>('countQuestions', {filters});
+export const getQuestionFacets = () => catalogCall<QuestionFacets>('questionFacets');
 export const adminStats = () => catalogCall<{paperDrafts: number; papersPublished: number; questionDrafts: number; questionsPublished: number; questionsArchived: number}>('adminStats');
 export const getTaxonomy = () => catalogCall<Taxonomy>('getTaxonomy');
 export const importSourceCandidates = (items: Array<Pick<SourceCandidate, 'title' | 'year' | 'banca' | 'orgao' | 'cargo' | 'url'>>) => discoveryCall<{added: number; existing: number}>('importSourceCandidates', {items});

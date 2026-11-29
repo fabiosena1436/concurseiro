@@ -1,173 +1,37 @@
-import { AppBar, Toolbar, Typography, Button, Box, useMediaQuery, IconButton, Drawer, List, ListItem, ListItemText, ListItemButton, Badge } from '@mui/material';
-import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { useAuth } from '../../hooks/useAuth';
-import { useUnreadMessages } from '../../hooks/useUnreadMessages';
-import { auth } from '../../services/firebase';
+import {useState} from 'react';
+import {AppBar, Badge, Box, Button, Container, Divider, Drawer, IconButton, List, ListItemButton, ListItemText, Stack, Toolbar, Typography, useMediaQuery} from '@mui/material';
 import MenuIcon from '@mui/icons-material/Menu';
-import { useTheme } from '@mui/material/styles';
+import {useTheme} from '@mui/material/styles';
+import {Link, useLocation, useNavigate} from 'react-router-dom';
+import {useAuth} from '../../hooks/useAuth';
+import {useUnreadMessages} from '../../hooks/useUnreadMessages';
+import {auth} from '../../services/firebase';
 
-export const Header: React.FC = () => {
-  const { user, userData, isAdmin } = useAuth();
-  const { unreadCount, adminUnreadCount } = useUnreadMessages();
-  const navigate = useNavigate();
+const primaryLinks = [{label: 'Questões', to: '/questoes'}, {label: 'Provas', to: '/provas'}];
+
+export const Header = () => {
+  const {user, userData, isAdmin} = useAuth();
+  const {unreadCount, adminUnreadCount} = useUnreadMessages();
   const theme = useTheme();
-  const isMobile = useMediaQuery(theme.breakpoints.down('xl'));
+  const mobile = useMediaQuery(theme.breakpoints.down('md'));
+  const location = useLocation();
+  const navigate = useNavigate();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const close = () => setDrawerOpen(false);
+  const logout = async () => {close(); await auth.signOut(); void navigate('/');};
+  const active = (to: string) => location.pathname === to || (to !== '/' && location.pathname.startsWith(`${to}/`));
+  const navButton = (label: string, to: string) => <Button key={to} component={Link} to={to} color="inherit" aria-current={active(to) ? 'page' : undefined} sx={{color: active(to) ? 'primary.dark' : 'text.primary', borderBottom: active(to) ? '2px solid' : '2px solid transparent', borderColor: active(to) ? 'primary.main' : 'transparent', borderRadius: 0, px: 1.5}}>{label}</Button>;
 
-  const handleLogout = async () => {
-    await auth.signOut();
-    void navigate('/');
-  }
-
-  const handleDrawerToggle = () => {
-    setDrawerOpen(!drawerOpen);
-  };
-
-  const menuItems = (
-    <>
-      <ListItemButton component={Link} to="/" onClick={handleDrawerToggle}>
-        <ListItemText primary="Início" />
-      </ListItemButton>
-      <ListItemButton component={Link} to="/about" onClick={handleDrawerToggle}>
-        <ListItemText primary="Sobre" />
-      </ListItemButton>
-      <ListItemButton component={Link} to="/provas" onClick={handleDrawerToggle}><ListItemText primary="Provas anteriores" /></ListItemButton>
-      <ListItemButton component={Link} to="/questoes" onClick={handleDrawerToggle}><ListItemText primary="Banco de questões" /></ListItemButton>
-      {user && (
-        <>
-          <ListItemButton component={Link} to="/dashboard" onClick={handleDrawerToggle}>
-            <ListItemText primary="Dashboard" />
-          </ListItemButton>
-          <ListItemButton component={Link} to="/treinos" onClick={handleDrawerToggle}><ListItemText primary="Meus treinos" /></ListItemButton>
-          <ListItemButton component={Link} to="/estudo-inteligente" onClick={handleDrawerToggle}><ListItemText primary="Concurseiro Inteligente" /></ListItemButton>
-          <ListItemButton component={Link} to="/suporte" onClick={handleDrawerToggle}>
-            <ListItemText primary={
-              <Badge badgeContent={unreadCount} color="error" sx={{ '& .MuiBadge-badge': { right: -15, top: 10 } }}>
-                Suporte
-              </Badge>
-            } />
-          </ListItemButton>
-          {isAdmin && (
-            <ListItemButton component={Link} to="/admin/acervo" onClick={handleDrawerToggle}><ListItemText primary="Gerenciar acervo" /></ListItemButton>
-          )}
-          {isAdmin && (
-            <ListItemButton component={Link} to="/admin" onClick={handleDrawerToggle}>
-              <ListItemText primary={
-                <Badge badgeContent={adminUnreadCount} color="error" sx={{ '& .MuiBadge-badge': { right: -15, top: 10 } }}>
-                  Painel Admin
-                </Badge>
-              } />
-            </ListItemButton>
-          )}
-        </>
-      )}
-      <ListItemButton component={Link} to="/criar-simulado" onClick={handleDrawerToggle}>
-        <ListItemText primary="Criar Simulado" />
-      </ListItemButton>
-      {user ? (
-        <>
-          <ListItem>
-            <ListItemText primary={userData?.socialName || user.email} />
-          </ListItem>
-          <ListItemButton onClick={() => { void handleLogout(); handleDrawerToggle(); }}>
-            <ListItemText primary="Sair" />
-          </ListItemButton>
-        </>
-      ) : (
-        <ListItemButton component={Link} to="/login" onClick={handleDrawerToggle}>
-          <ListItemText primary="Login" />
-        </ListItemButton>
-      )}
-    </>
-  );
-
-  return (
-    <AppBar position="static">
-      <Toolbar>
-        <Typography variant="h6" component="div" sx={{ flexGrow: 1 }}>
-          <Link to="/" style={{ textDecoration: 'none', color: 'inherit' }}>
-            Concurseiro
-          </Link>
-        </Typography>
-        {isMobile ? (
-          <>
-            <IconButton
-              color="inherit"
-              aria-label="Abrir menu"
-              edge="start"
-              onClick={handleDrawerToggle}
-            >
-              <MenuIcon />
-            </IconButton>
-            <Drawer
-              anchor="right"
-              open={drawerOpen}
-              onClose={handleDrawerToggle}
-            >
-              <Box
-                sx={{ width: 250 }}
-                component="nav"
-                aria-label="Menu principal"
-              >
-                <List>
-                  {menuItems}
-                </List>
-              </Box>
-            </Drawer>
-          </>
-        ) : (
-          <Box>
-            <Button color="inherit" component={Link} to="/">
-              Início
-            </Button>
-            <Button color="inherit" component={Link} to="/about">
-              Sobre
-            </Button>
-            <Button color="inherit" component={Link} to="/provas">Provas</Button>
-            <Button color="inherit" component={Link} to="/questoes">Questões</Button>
-            {user && (
-              <>
-                <Button color="inherit" component={Link} to="/dashboard">
-                  Dashboard
-                </Button>
-                <Button color="inherit" component={Link} to="/treinos">Meus treinos</Button>
-                <Button color="inherit" component={Link} to="/estudo-inteligente">Estudo Inteligente</Button>
-                <Button color="inherit" component={Link} to="/suporte">
-                  <Badge badgeContent={unreadCount} color="error">
-                    Suporte
-                  </Badge>
-                </Button>
-                {isAdmin && (
-                  <Button color="inherit" component={Link} to="/admin/acervo">Acervo Admin</Button>
-                )}
-                {isAdmin && (
-                  <Button color="inherit" component={Link} to="/admin">
-                    <Badge badgeContent={adminUnreadCount} color="error">
-                      Admin
-                    </Badge>
-                  </Button>
-                )}
-              </>
-            )}
-            <Button color="inherit" component={Link} to="/criar-simulado">
-              Criar Simulado
-            </Button>
-            {user ? (
-              <>
-                <Typography component="span" sx={{ mx: 1, fontSize: 14 }}>{userData?.socialName || user.email}</Typography>
-                <Button color="inherit" onClick={() => void handleLogout()}>
-                  Sair
-                </Button>
-              </>
-            ) : (
-              <Button color="inherit" component={Link} to="/login">
-                Login
-              </Button>
-            )}
-          </Box>
-        )}
-      </Toolbar>
-    </AppBar>
-  );
+  return <AppBar position="sticky" color="transparent" elevation={0} sx={{bgcolor: '#fff', borderBottom: '1px solid #dce7e9', zIndex: theme.zIndex.drawer + 1}}><Container maxWidth="xl"><Toolbar disableGutters sx={{minHeight: {xs: 66, md: 76}, gap: 2}}>
+    <Stack component={Link} to="/" direction="row" alignItems="center" gap={1.2} sx={{textDecoration: 'none', color: 'text.primary', flexShrink: 0}}><Box sx={{width: 37, height: 37, borderRadius: 2, bgcolor: 'primary.main', color: 'white', display: 'grid', placeItems: 'center', fontWeight: 900, fontSize: 20}}>C</Box><Box><Typography sx={{fontWeight: 850, letterSpacing: '-.03em', lineHeight: 1.1, fontSize: '1.2rem'}}>Concurseiro</Typography><Typography variant="caption" sx={{color: 'text.secondary', lineHeight: 1}}>Estudo com direção</Typography></Box></Stack>
+    {!mobile && <Stack component="nav" aria-label="Navegação principal" direction="row" gap={1} sx={{ml: 4, flexGrow: 1}}>{primaryLinks.map(item => navButton(item.label, item.to))}{navButton('Simulados', '/criar-simulado')}{user && navButton('Estudo com IA', '/estudo-inteligente')}{user && navButton('Meus treinos', '/treinos')}</Stack>}
+    {!mobile && <Stack direction="row" gap={1} alignItems="center" sx={{ml: 'auto'}}>{isAdmin && <Button component={Link} to="/admin/acervo" variant="outlined" size="small">Administrar</Button>}{user ? <><Button component={Link} to="/dashboard" color="inherit" sx={{color: 'text.primary'}}>Meu painel</Button><Button onClick={() => void logout()} color="inherit" sx={{color: 'text.secondary'}}>Sair</Button></> : <><Button component={Link} to="/login" color="inherit" sx={{color: 'text.primary'}}>Entrar</Button><Button component={Link} to="/signup" variant="contained">Criar conta</Button></>}</Stack>}
+    {mobile && <IconButton aria-label="Abrir menu" onClick={() => setDrawerOpen(true)} sx={{ml: 'auto'}}><MenuIcon/></IconButton>}
+    <Drawer anchor="right" open={drawerOpen} onClose={close} slotProps={{paper: {sx: {width: 'min(86vw, 330px)', pt: 9}}}}><Box component="nav" aria-label="Menu principal"><List>
+      {[{label: 'Início', to: '/'}, ...primaryLinks, {label: 'Simulados', to: '/criar-simulado'}, ...(user ? [{label: 'Estudo com IA', to: '/estudo-inteligente'}, {label: 'Meus treinos', to: '/treinos'}, {label: 'Meu painel', to: '/dashboard'}] : [])].map(item => <ListItemButton key={item.to} component={Link} to={item.to} onClick={close} selected={active(item.to)}><ListItemText primary={item.label}/></ListItemButton>)}
+      {user && <ListItemButton component={Link} to="/suporte" onClick={close}><ListItemText primary={<Badge badgeContent={unreadCount} color="error">Suporte</Badge>}/></ListItemButton>}
+      {isAdmin && <><Divider sx={{my: 1}}/><ListItemButton component={Link} to="/admin/acervo" onClick={close}><ListItemText primary="Gerenciar acervo"/></ListItemButton><ListItemButton component={Link} to="/admin" onClick={close}><ListItemText primary={<Badge badgeContent={adminUnreadCount} color="error">Painel administrativo</Badge>}/></ListItemButton></>}
+      <Divider sx={{my: 1}}/>{user ? <><Typography variant="body2" color="text.secondary" sx={{px: 2, py: 1}}>{userData?.socialName || user.email}</Typography><ListItemButton onClick={() => void logout()}><ListItemText primary="Sair"/></ListItemButton></> : <><ListItemButton component={Link} to="/login" onClick={close}><ListItemText primary="Entrar"/></ListItemButton><ListItemButton component={Link} to="/signup" onClick={close}><ListItemText primary="Criar conta"/></ListItemButton></>}
+    </List></Box></Drawer>
+  </Toolbar></Container></AppBar>;
 };

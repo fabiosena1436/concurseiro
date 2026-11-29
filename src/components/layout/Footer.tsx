@@ -1,43 +1,9 @@
-import React from 'react';
-import { Box, Container, Typography, Link } from '@mui/material';
-import { Link as RouterLink } from 'react-router-dom';
+import {Box, Container, Link, Stack, Typography} from '@mui/material';
+import {Link as RouterLink} from 'react-router-dom';
 
-const Footer: React.FC = () => {
-  return (
-    <Box
-      component="footer"
-      sx={{
-        py: 3,
-        px: 2,
-        mt: 'auto',
-        backgroundColor: (theme) =>
-          theme.palette.mode === 'light'
-            ? theme.palette.grey[200]
-            : theme.palette.grey[800],
-      }}
-    >
-      <Container maxWidth="lg">
-        <Box sx={{ display: 'flex', justifyContent: 'center', mb: 2 }}>
-            <Link component={RouterLink} to="/" sx={{ mx: 1 }}>
-                Início
-            </Link>
-            <Link component={RouterLink} to="/about" sx={{ mx: 1 }}>
-                Sobre
-            </Link>
-            <Link component={RouterLink} to="/provas" sx={{ mx: 1 }}>Provas</Link>
-            <Link component={RouterLink} to="/questoes" sx={{ mx: 1 }}>Questões</Link>
-        </Box>
-        <Typography variant="body2" color="text.secondary" align="center">
-          {'Copyright © '}
-          <Link color="inherit" component={RouterLink} to="/">
-            Concurseiro
-          </Link>{' '}
-          {new Date().getFullYear()}
-          {'.'}
-        </Typography>
-      </Container>
-    </Box>
-  );
-};
+const Footer = () => <Box component="footer" sx={{mt: 'auto', bgcolor: '#102f40', color: '#dce9ec', py: 5}}><Container maxWidth="xl"><Stack direction={{xs: 'column', md: 'row'}} justifyContent="space-between" gap={4}>
+  <Box><Typography variant="h6" sx={{fontWeight: 850, color: 'white'}}>Concurseiro</Typography><Typography variant="body2" sx={{mt: 1, maxWidth: 380}}>Questões de provas, treinos direcionados e IA como apoio ao estudo.</Typography></Box>
+  <Stack direction="row" flexWrap="wrap" gap={{xs: 2, md: 3}} alignItems="flex-start"><Link component={RouterLink} to="/questoes" color="inherit" underline="hover">Questões</Link><Link component={RouterLink} to="/provas" color="inherit" underline="hover">Provas</Link><Link component={RouterLink} to="/about" color="inherit" underline="hover">Sobre</Link><Link component={RouterLink} to="/suporte" color="inherit" underline="hover">Suporte</Link></Stack>
+</Stack><Typography variant="body2" sx={{borderTop: '1px solid #325064', mt: 4, pt: 3, color: '#a9c0c9'}}>© {new Date().getFullYear()} Concurseiro. Questões geradas por IA são identificadas separadamente das provas reais.</Typography></Container></Box>;
 
 export default Footer;

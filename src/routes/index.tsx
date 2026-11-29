@@ -17,7 +17,7 @@ const AdminDashboard = lazy(() => import('../pages/AdminDashboard').then(module 
 const Support = lazy(() => import('../pages/Support').then(module => ({ default: module.Support })));
 const PaperCatalog = lazy(() => import('../pages/PaperCatalog').then(module => ({default: module.PaperCatalog})));
 const PaperDetails = lazy(() => import('../pages/PaperCatalog').then(module => ({default: module.PaperDetails})));
-const QuestionCatalog = lazy(() => import('../pages/QuestionCatalog').then(module => ({default: module.QuestionCatalog})));
+const QuestionCatalog = lazy(() => import('../pages/QuestionBrowser').then(module => ({default: module.QuestionCatalog})));
 const BankQuestionDetails = lazy(() => import('../pages/QuestionCatalog').then(module => ({default: module.BankQuestionDetails})));
 const BankTraining = lazy(() => import('../pages/QuestionCatalog').then(module => ({default: module.BankTraining})));
 const BankHistory = lazy(() => import('../pages/QuestionCatalog').then(module => ({default: module.BankHistory})));
