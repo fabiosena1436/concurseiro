@@ -61,7 +61,7 @@ async function search(term: string) {
   if (!key) throw new Error('TAVILY_API_KEY não configurada.');
   const query = clean(term, 120);
   if (query.length < 3) throw new Error('Informe um tema com pelo menos 3 caracteres.');
-  const response = await fetch('https://api.tavily.com/search', {method: 'POST', headers: {'Content-Type': 'application/json', Authorization: `Bearer ${key}`}, body: JSON.stringify({query: `prova concurso gabarito definitivo ${query}`, search_depth: 'basic', max_results: 10, include_domains: DOMAINS, include_domains_mode: 'restrict', include_answer: false, include_raw_content: false}), signal: AbortSignal.timeout(20000)});
+  const response = await fetch('https://api.tavily.com/search', {method: 'POST', headers: {'Content-Type': 'application/json', Authorization: `Bearer ${key}`}, body: JSON.stringify({query: `caderno de questões prova concurso ${query} filetype:pdf`, search_depth: 'basic', max_results: 10, include_domains: DOMAINS, include_domains_mode: 'restrict', include_answer: false, include_raw_content: false}), signal: AbortSignal.timeout(20000)});
   if (response.status === 429 || response.status === 432) throw new Error('Cota gratuita da Tavily atingida. Aguarde a renovação.');
   if (!response.ok) throw new Error(`Pesquisa Tavily falhou (HTTP ${response.status}).`);
   const body = await response.json() as {results?: Array<{url?: string; title?: string}>};

@@ -9,6 +9,9 @@ test('filtros do catálogo preservam matéria e busca sem expor rascunhos', asyn
   assert.ok(filterKeys(paper, 'paper').includes('subject=matemática'));
   assert.ok(filterKeys(paper, 'paper').includes('search=analista'));
   assert.deepEqual(requestedKeys({banca: 'fgv', subject: 'MATEMÁTICA'}), ['banca=fgv', 'subject=matemática']);
+  const question = {banca: 'FGV', subject: 'Matemática', topic: 'Porcentagem', text: 'Qual é o valor?'};
+  assert.ok(filterKeys(question, 'question').includes('topic=porcentagem'));
+  assert.deepEqual(requestedKeys({subject: 'Matemática', topic: 'PORCENTAGEM'}), ['subject=matemática', 'topic=porcentagem']);
 });
 
 test('publicação exige gabarito confirmado e PDF da própria prova', async () => {
@@ -23,8 +26,11 @@ test('publicação exige gabarito confirmado e PDF da própria prova', async () 
 });
 
 test('treino em andamento não revela gabarito nem explicação', async () => {
-  const {visibleAttempt} = await core;
-  const attempt = {status: 'in_progress', snapshot: [{id: 'q1', text: 'Pergunta', options: ['A', 'B'], correctAnswer: 1, explanation: 'Resposta B'}]};
-  assert.deepEqual(visibleAttempt(attempt).snapshot[0], {id: 'q1', text: 'Pergunta', options: ['A', 'B']});
+  const {attemptQuestion, visibleAttempt} = await core;
+  const snapshot = attemptQuestion({id: 'q1', text: 'Pergunta', contextText: 'Leia o texto base.', options: ['A', 'B'], correctAnswer: 1, explanation: 'Resposta B'});
+  const attempt = {status: 'in_progress', snapshot: [snapshot]};
+  assert.equal(visibleAttempt(attempt).snapshot[0].contextText, 'Leia o texto base.');
+  assert.equal(visibleAttempt(attempt).snapshot[0].correctAnswer, undefined);
+  assert.equal(visibleAttempt(attempt).snapshot[0].explanation, undefined);
   assert.equal(visibleAttempt({...attempt, status: 'completed'}).snapshot[0].correctAnswer, 1);
 });

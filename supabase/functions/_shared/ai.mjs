@@ -16,15 +16,17 @@ export async function aiJsonWithFallback(prompt, call = aiJson) {
   const providers = configuredProviders().sort((a, b) => Number(b === preferred) - Number(a === preferred));
   if (!providers.length) throw Object.assign(new Error('Nenhuma chave de IA foi configurada no servidor.'), {status: 503});
   const failures = [];
+  let quotaFailures = 0;
   for (const provider of providers) {
     try {return {data: await call(provider, env(keyNames[provider]), prompt), provider};}
     catch (error) {
       const status = Number(error?.status) || 503;
+      if (status === 429 || status === 402) quotaFailures++;
       failures.push(`${provider}: ${status === 429 ? 'cota atingida' : `falha ${status}`}`);
       console.warn(`AI provider ${provider} failed with status ${status}`);
     }
   }
-  throw Object.assign(new Error(`As IAs configuradas não responderam (${failures.join('; ')}). Tente novamente mais tarde.`), {status: 503, publicMessage: true});
+  throw Object.assign(new Error(`As IAs configuradas não responderam (${failures.join('; ')}). Tente novamente mais tarde.`), {status: 503, publicMessage: true, quotaExhausted: quotaFailures === providers.length});
 }
 export async function aiJson(provider, key, prompt) {
   let response;

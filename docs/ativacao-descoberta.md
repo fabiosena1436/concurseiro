@@ -38,3 +38,11 @@ O site mantém Firebase Auth e funções antigas já publicadas. A descoberta, o
 O frontend chama `https://vgykwicsfguwlxztmiqp.supabase.co/functions/v1/discovery` por padrão. Se mudar de projeto, ajuste `VITE_DISCOVERY_ENDPOINT` no ambiente de build. O endereço público do projeto não é uma credencial. A chave Tavily e o token Telegram ficam somente nos segredos da Edge Function.
 
 Antes de publicar provas ou questões para venda, confirme a licença da fonte original, o gabarito e a transcrição. Resultados da Tavily são pistas para análise, não autorização de republicação.
+
+## Assistente automático de acervo
+
+O Supabase Cron chama `ingest` a cada 15 minutos. A rotina procura PDFs HTTPS de órgãos ou bancas na fila, baixa um caderno de prova, extrai o texto e processa até quatro questões por chamada. Os dados ficam em `catalog_papers` e `catalog_questions` como **rascunhos privados**. Gemini, Groq e OpenRouter são tentados nessa ordem de preferência; quando todas as chaves configuradas atingem a cota, o ciclo para. Também para após dez provas completas ou quando termina a fila elegível.
+
+No painel do administrador, abra **Fontes → Assistente automático**. Ali é possível acompanhar lotes, pausar, tentar novamente, descartar e processar um bloco imediatamente. A próxima rodada só é liberada depois de publicar ou descartar todos os lotes prontos. `ingest_control` e `ingest_jobs` têm RLS sem acesso público; ações administrativas verificam a assinatura e o direito de administrador no token Firebase. O agendamento usa o segredo do Supabase Vault, fora do navegador.
+
+A IA transcreve e classifica questões, mas **não cria gabarito nem justificativa sem fonte verificável**. Alternativas, imagens, metadados e direitos precisam de revisão. Questões com avisos, sem gabarito ou sem justificativa não passam pela validação de publicação. A rotina não publica nada sozinha. PDFs digitalizados como imagem, sem texto selecionável, entram como falha para análise manual.

@@ -3,6 +3,7 @@ import type {BankAttempt, BankAttemptSummary, BankQuestion, CatalogFilters, Disc
 
 const endpoint = import.meta.env.VITE_CATALOG_ENDPOINT || 'https://vgykwicsfguwlxztmiqp.supabase.co/functions/v1/catalog';
 const discoveryEndpoint = import.meta.env.VITE_DISCOVERY_ENDPOINT || 'https://vgykwicsfguwlxztmiqp.supabase.co/functions/v1/discovery';
+const ingestEndpoint = import.meta.env.VITE_INGEST_ENDPOINT || 'https://vgykwicsfguwlxztmiqp.supabase.co/functions/v1/ingest';
 
 async function discoveryCall<T>(action: string, input: Record<string, unknown> = {}): Promise<T> {
   const token = await auth.currentUser?.getIdToken();
@@ -13,6 +14,19 @@ async function discoveryCall<T>(action: string, input: Record<string, unknown> =
     const error = payload && typeof payload === 'object' && 'error' in payload ? payload.error : null;
     const message = error && typeof error === 'object' && 'message' in error ? error.message : null;
     throw new Error(typeof message === 'string' ? message : 'Não foi possível carregar as fontes. Tente novamente.');
+  }
+  if (!payload || typeof payload !== 'object' || !('data' in payload)) throw new Error('Resposta inválida do servidor.');
+  return payload.data as T;
+}
+
+async function ingestCall<T>(action: string, input: Record<string, unknown> = {}): Promise<T> {
+  const token = await auth.currentUser?.getIdToken();
+  if (!token) throw new Error('Entre na conta de administrador.');
+  const response = await fetch(ingestEndpoint, {method: 'POST', headers: {'Content-Type': 'application/json', Authorization: `Bearer ${token}`}, body: JSON.stringify({data: {action, ...input}})});
+  const payload: unknown = await response.json().catch(() => null);
+  if (!response.ok) {
+    const message = payload && typeof payload === 'object' && 'error' in payload && payload.error && typeof payload.error === 'object' && 'message' in payload.error ? payload.error.message : null;
+    throw new Error(typeof message === 'string' ? message : 'Não foi possível consultar a importação automática.');
   }
   if (!payload || typeof payload !== 'object' || !('data' in payload)) throw new Error('Resposta inválida do servidor.');
   return payload.data as T;
@@ -64,6 +78,14 @@ async function telegramAdminCall<T>(functionName: 'configureTelegramWebhook' | '
 }
 export const configureTelegramWebhook = () => telegramAdminCall<{connected: boolean}>('configureTelegramWebhook');
 export const getTelegramWebhookStatus = () => telegramAdminCall<TelegramWebhookStatus>('telegramWebhookStatus');
+export type IngestJob = {id: string; paperId: string | null; paperStatus: string; title: string; url: string; status: 'extracting' | 'ready' | 'quota' | 'skipped' | 'failed' | 'rejected'; processedBlocks: number; questionCount: number; provider: string; issue: string; createdAt: string};
+export type IngestStatus = {enabled: boolean; phase: 'running' | 'awaiting_review' | 'paused'; completedInCycle: number; maxPapersPerCycle: number; lastRunAt: string | null; lastError: string; jobs: IngestJob[]};
+export const getIngestStatus = () => ingestCall<IngestStatus>('status');
+export const pauseIngest = () => ingestCall<{phase: string}>('pause');
+export const resumeIngest = () => ingestCall<{phase: string}>('resume');
+export const runIngestOnce = () => ingestCall<Record<string, unknown>>('runOnce');
+export const rejectIngestJob = (id: string) => ingestCall<{id: string}>('reject', {id});
+export const retryIngestJob = (id: string) => ingestCall<{id: string}>('retry', {id});
 export const saveTaxonomy = (taxonomy: Taxonomy) => catalogCall<Taxonomy>('saveTaxonomy', {taxonomy});
 export const getAttempt = (id: string) => catalogCall<BankAttempt>('getAttempt', {id});
 export const saveAttempt = (id: string, answers: Record<string, number>) => catalogCall<{saved: boolean}>('saveAttempt', {id, answers});

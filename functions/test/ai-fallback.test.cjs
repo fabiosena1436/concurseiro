@@ -26,3 +26,13 @@ test('não chama uma terceira IA depois de obter resposta válida', async () => 
   });
   assert.deepEqual(called, ['gemini', 'groq', 'openrouter']);
 });
+
+test('sinaliza cota esgotada somente quando todas as IAs atingem o limite', async () => {
+  const {aiJsonWithFallback} = await ai;
+  await assert.rejects(aiJsonWithFallback('questões', async () => {
+    throw Object.assign(new Error('limit'), {status: 429});
+  }), error => error.quotaExhausted === true);
+  await assert.rejects(aiJsonWithFallback('questões', async provider => {
+    throw Object.assign(new Error('failure'), {status: provider === 'groq' ? 503 : 429});
+  }), error => error.quotaExhausted === false);
+});

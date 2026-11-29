@@ -8,3 +8,6 @@ verify_jwt = false # Firebase ID tokens are verified in the function using Googl
 
 [functions.catalog]
 verify_jwt = false # Firebase ID tokens are verified in the function using Google's JWKS.
+
+[functions.ingest]
+verify_jwt = false # Firebase admin tokens and the Cron secret are verified inside the function.
