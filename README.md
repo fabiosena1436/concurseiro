@@ -10,7 +10,7 @@ O painel `/admin/acervo` inclui **Fontes**, uma fila de metadados para análise.
 
 Na aba **Questões e importação**, é possível colar até 180 mil caracteres de uma prova completa. O navegador divide o texto em blocos de até 14 mil caracteres, e a API salva rascunhos por bloco. Repita a operação após uma falha: blocos idênticos reutilizam os rascunhos já gravados. O PDF pode ser anexado à prova; a extração direta do arquivo ainda requer uma etapa própria de implementação. Na página de uma questão publicada, usuários autenticados podem pedir até 20 dicas de IA por dia.
 
-O bot do Telegram e a pesquisa automática usam uma Edge Function no Supabase Free. O bot recebeu e registrou um link enviado pelo administrador. O agendamento diário das 08:00 está ativo; a busca só roda quando o administrador cadastrar temas e ativá-la no painel. A busca manual já está disponível. Veja [as APIs escolhidas, cadastros e limites](docs/ativacao-descoberta.md).
+O bot do Telegram e a pesquisa automática usam uma Edge Function no Supabase Free. O bot recebeu e registrou um link enviado pelo administrador. A busca diária das 08:00 está ativa com cinco temas indicados pelo administrador; a execução de teste encontrou dez links para revisão. A busca manual também está disponível. Veja [as APIs escolhidas, cadastros e limites](docs/ativacao-descoberta.md).
 
 A reformulação acrescenta `/provas`, `/questoes`, `/treinos` e `/admin/acervo`. O catálogo de metadados, PDFs publicados e questões revisadas é público. O treino e seu histórico exigem login. Os simulados gerados livremente por IA permanecem separados do banco revisado.
 
