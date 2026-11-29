@@ -10,7 +10,7 @@ O painel `/admin/acervo` inclui **Fontes**, uma fila de metadados para análise.
 
 Na aba **Questões e importação**, é possível colar até 180 mil caracteres de uma prova completa. O navegador divide o texto em blocos de até 14 mil caracteres, e a API salva rascunhos por bloco. Repita a operação após uma falha: blocos idênticos reutilizam os rascunhos já gravados. O PDF pode ser anexado à prova; a extração direta do arquivo ainda requer uma etapa própria de implementação. Na página de uma questão publicada, usuários autenticados podem pedir até 20 dicas de IA por dia.
 
-O bot do Telegram e a pesquisa automática usam uma Edge Function no Supabase Free. A busca usa Tavily Free e o disparo diário pode usar cron-job.org. A função está publicada, mas as credenciais Tavily/Telegram e o webhook precisam ser configurados para ativar essas integrações. Veja [as APIs escolhidas, cadastros e limites](docs/ativacao-descoberta.md).
+O bot do Telegram e a pesquisa automática usam uma Edge Function no Supabase Free. As credenciais Tavily/Telegram e o webhook estão configurados. Falta autorizar o ID do administrador para receber links e PDFs do bot e agendar o disparo diário; a busca manual já está disponível. Veja [as APIs escolhidas, cadastros e limites](docs/ativacao-descoberta.md).
 
 A reformulação acrescenta `/provas`, `/questoes`, `/treinos` e `/admin/acervo`. O catálogo de metadados, PDFs publicados e questões revisadas é público. O treino e seu histórico exigem login. Os simulados gerados livremente por IA permanecem separados do banco revisado.
 

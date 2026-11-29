@@ -1,6 +1,6 @@
 # APIs gratuitas e ativação da descoberta
 
-Esta é a configuração escolhida em 25/11/2026 para não pedir cartão nem permitir cobrança automática. Não ative planos pagos ou opções *pay as you go*. A implantação no Firebase foi interrompida: [Cloud Functions exige Blaze](https://firebase.google.com/docs/functions/faq-and-troubleshooting), e [Blaze exige uma conta de faturamento](https://firebase.google.com/docs/projects/billing/firebase-pricing-plans). A função `discovery` foi publicada no Supabase Free em 28/11/2026; Tavily, Telegram e o webhook ainda dependem dos respectivos segredos.
+Esta é a configuração escolhida em 25/11/2026 para não pedir cartão nem permitir cobrança automática. Não ative planos pagos ou opções *pay as you go*. A implantação no Firebase foi interrompida: [Cloud Functions exige Blaze](https://firebase.google.com/docs/functions/faq-and-troubleshooting), e [Blaze exige uma conta de faturamento](https://firebase.google.com/docs/projects/billing/firebase-pricing-plans). A função `discovery`, as credenciais Tavily/Telegram e o webhook foram configurados no Supabase Free em 28/11/2026.
 
 ## 1. Tavily: busca na rede
 
@@ -27,12 +27,12 @@ A nova chave Gemini já foi colocada no backend. Uma chamada curta ao modelo `ge
 
 ## 5. Backend sem cartão
 
-O site mantém Firebase Auth e funções antigas já publicadas. A descoberta, o bot, o novo acervo e o estudo inteligente usam o projeto Supabase Free `vgykwicsfguwlxztmiqp`. As migrações e Edge Functions foram publicadas; as chaves Tavily/Telegram e o webhook ainda faltam. [Cloud Functions exige Blaze](https://firebase.google.com/docs/functions/faq-and-troubleshooting); nenhuma nova Function será implantada no Firebase sob a exigência de zero cartão. O assistente de IA dos simulados antigos ainda usa sua Function Firebase existente.
+O site mantém Firebase Auth e funções antigas já publicadas. A descoberta, o bot, o novo acervo e o estudo inteligente usam o projeto Supabase Free `vgykwicsfguwlxztmiqp`. As migrações, Edge Functions, chaves Tavily/Telegram e webhook foram publicados; ainda faltam o ID autorizado para recebimento pelo bot e o agendamento diário. [Cloud Functions exige Blaze](https://firebase.google.com/docs/functions/faq-and-troubleshooting); nenhuma nova Function será implantada no Firebase sob a exigência de zero cartão. O assistente de IA dos simulados antigos ainda usa sua Function Firebase existente.
 
 ### Ativar o projeto Supabase
 
 1. A migração `supabase/migrations/20261125000000_discovery.sql` já foi aplicada. Ela cria a fila de fontes, caixa de entrada do Telegram, preferências, registro de execuções e limite diário. Todas as tabelas têm RLS ativo e nenhuma política pública.
-2. Em [Edge Function Secrets](https://supabase.com/dashboard/project/vgykwicsfguwlxztmiqp/settings/functions), cadastre `TAVILY_API_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `DISCOVERY_CRON_KEY` e `TELEGRAM_ALLOWED_USER_IDS`. O último recebe seu ID numérico, obtido com `/id` depois de conectar o bot. `TELEGRAM_ALLOWED_CHAT_IDS` é opcional, para grupos autorizados. Os segredos `SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY` são [fornecidos automaticamente pelo Supabase](https://supabase.com/docs/guides/functions/secrets). Não use chave secreta no navegador.
+2. Em [Edge Function Secrets](https://supabase.com/dashboard/project/vgykwicsfguwlxztmiqp/settings/functions), `TAVILY_API_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET` e `DISCOVERY_CRON_KEY` já estão cadastrados. Cadastre `TELEGRAM_ALLOWED_USER_IDS` com seu ID numérico, obtido com `/id` depois de abrir o bot indicado no painel e tocar em **Iniciar**. `TELEGRAM_ALLOWED_CHAT_IDS` é opcional, para grupos autorizados. Os segredos `SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY` são [fornecidos automaticamente pelo Supabase](https://supabase.com/docs/guides/functions/secrets). Não use chave secreta no navegador.
 3. A função `discovery` já foi publicada. Para republicar, use `supabase functions deploy discovery --project-ref vgykwicsfguwlxztmiqp --use-api --no-verify-jwt`. A configuração `verify_jwt = false` em `supabase/config.toml` é necessária porque o site envia tokens Firebase; a função verifica assinatura, projeto e permissão de administrador antes de acessar o banco.
 4. Entre como administrador no site, abra **Fontes para análise**, clique em **Conectar bot ao webhook**, envie `/id` ao bot e coloque o número recebido em `TELEGRAM_ALLOWED_USER_IDS`. Volte ao painel e teste **Verificar conexão** e uma pesquisa manual. Configure o agendamento diário por último.
 

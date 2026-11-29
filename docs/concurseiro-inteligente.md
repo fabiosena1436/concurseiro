@@ -7,7 +7,7 @@ O módulo usa Firebase Auth para identificar candidatos e Supabase Edge/Postgres
 | Recurso | Integração no código | Serviço online necessário |
 | --- | --- | --- |
 | Cadastro de provas, PDFs, questões, importação e treinos | Telas existentes ligadas à nova função `catalog` | Migração do catálogo e Edge Function `catalog` |
-| Busca de fontes e caixa do Telegram | Aba **Fontes** do painel administrativo chama `discovery` | Segredos Tavily/Telegram e webhook ainda pendentes |
+| Busca de fontes e caixa do Telegram | Aba **Fontes** do painel administrativo chama `discovery` | Webhook e segredos configurados; falta autorizar o ID do administrador e agendar a pesquisa diária |
 | Aprendizado, Modo Prova e painel adaptativo | Novas rotas e chamada à Edge Function `study` | Publicação do frontend e teste com usuário real |
 
 As quatro migrações e as Edge Functions `discovery`, `study` e `catalog` foram aplicadas no projeto Supabase `concurseiro` em 28/11/2026. O frontend ainda exige publicação e teste com uma conta real. A migração não altera nem remove coleções Firebase existentes.
@@ -36,7 +36,7 @@ O painel mostra totais, aproveitamento por disciplina, sessões recentes e um at
 - Questões de direito ou legislação são bloqueadas até existir verificação de fontes oficiais. Nenhum texto jurídico gerado por IA é apresentado como validado.
 - No modo Aprendizado com dificuldade Progressiva, a próxima questão é escolhida de um conjunto pré-gerado de níveis básico, intermediário e avançado de acordo com o acerto ou erro. A comparação semântica de enunciados e o professor virtual ainda não estão implementados. Somente o administrador pode inserir materiais no acervo.
 - Questões publicadas no acervo têm gabarito público na consulta de detalhes; por isso o Modo Prova usa questões autorais geradas no backend privado.
-- A descoberta de fontes e o Telegram só funcionam online depois da migração, dos segredos, da publicação da Edge Function e da configuração do webhook. O bot não publica provas nem questões automaticamente.
+- A busca manual de fontes e o webhook do Telegram estão publicados. A caixa de entrada só registra links e PDFs enviados por IDs autorizados; falta autorizar o ID do administrador. A pesquisa diária ainda depende de um agendador. O bot não publica provas nem questões automaticamente.
 
 ## Verificação
 
