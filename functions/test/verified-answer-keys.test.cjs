@@ -12,11 +12,12 @@ const question = number => ({sourceText: `Questão ${String(number).padStart(2, 
 
 test('usa somente gabarito final da prova correta e preserva a anulação', async () => {
   const {verifiedAnswerForDraft} = await modulePromise;
-  assert.equal(verifiedAnswerForDraft(paper, question(1)).correctAnswer, 0);
-  assert.equal(verifiedAnswerForDraft(paper, question(25)).correctAnswer, null);
-  assert.match(verifiedAnswerForDraft(paper, question(25)).warning, /anulada/);
-  assert.equal(verifiedAnswerForDraft(paper, question(40)).correctAnswer, 3);
-  assert.equal(verifiedAnswerForDraft({...paper, year: 2026}, question(1)), null);
-  assert.equal(verifiedAnswerForDraft(paper, {...question(1), sourceText: 'Questão 01\n(A) A'}), null);
-  assert.equal(verifiedAnswerForDraft(paper, {...question(1), options: ['B', 'A', 'C', 'D', 'E']}), null);
+  assert.equal(verifiedAnswerForDraft(paper, question(1), question(1).sourceText).correctAnswer, 0);
+  assert.equal(verifiedAnswerForDraft(paper, question(25), question(25).sourceText).correctAnswer, null);
+  assert.match(verifiedAnswerForDraft(paper, question(25), question(25).sourceText).warning, /anulada/);
+  assert.equal(verifiedAnswerForDraft(paper, question(40), question(40).sourceText).correctAnswer, 3);
+  assert.equal(verifiedAnswerForDraft(paper, {...question(1), options: ['A) A', 'B) B', 'C) C', 'D) D', 'E) E']}, question(1).sourceText).correctAnswer, 0);
+  assert.equal(verifiedAnswerForDraft({...paper, year: 2026}, question(1), question(1).sourceText), null);
+  assert.equal(verifiedAnswerForDraft(paper, {...question(1), sourceText: 'Questão 01\n(A) A'}, question(1).sourceText), null);
+  assert.equal(verifiedAnswerForDraft(paper, {...question(1), options: ['B', 'A', 'C', 'D', 'E']}, question(1).sourceText), null);
 });

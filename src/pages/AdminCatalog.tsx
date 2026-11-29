@@ -99,7 +99,7 @@ export function AdminCatalog() {
           await savePaper(draft); setPaper(draft); setQuestion(newQuestion(draft));
         }
       }
-      const numbered = collected.map(item => ({item, key: verifiedAnswerForDraft(draft, item)})).filter((entry): entry is {item: BankQuestion; key: NonNullable<ReturnType<typeof verifiedAnswerForDraft>>} => !!entry.key);
+      const numbered = collected.map(item => ({item, key: verifiedAnswerForDraft(draft, item, text)})).filter((entry): entry is {item: BankQuestion; key: NonNullable<ReturnType<typeof verifiedAnswerForDraft>>} => !!entry.key);
       const unique = new Set(numbered.map(entry => entry.key.number));
       let officialAnswers = 0;
       if (unique.size === numbered.length && numbered.length) {
