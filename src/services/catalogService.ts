@@ -54,6 +54,7 @@ export const getDiscoverySettings = () => discoveryCall<DiscoverySettings>('getD
 export const saveDiscoverySettings = (enabled: boolean, terms: string[]) => discoveryCall<DiscoverySettings>('saveDiscoverySettings', {enabled, terms});
 export const runDiscoverySearch = (term: string) => discoveryCall<{added: number; found: number}>('runDiscoverySearch', {term});
 export const listTelegramInbox = (cursor?: string) => discoveryCall<Page<TelegramInboxItem>>('listTelegramInbox', {cursor});
+export const searchTelegramInbox = (query: string) => discoveryCall<Page<TelegramInboxItem>>('searchTelegramInbox', {query});
 export type TelegramWebhookStatus = {connected: boolean; pending: number; lastError: string};
 async function telegramAdminCall<T>(functionName: 'configureTelegramWebhook' | 'telegramWebhookStatus'): Promise<T> {
   return discoveryCall<T>(functionName);

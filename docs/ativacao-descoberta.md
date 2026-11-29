@@ -13,7 +13,7 @@ Esta é a configuração escolhida em 25/11/2026 para não pedir cartão nem per
 1. Abra [@BotFather](https://t.me/BotFather) no Telegram, envie `/newbot` e siga as instruções para criar nome e usuário. O [Bot API](https://core.telegram.org/bots/api) não cobra por esse fluxo.
 2. Guarde o token recebido no gerenciador de senhas. Cadastre-o como segredo `TELEGRAM_BOT_TOKEN` da função Supabase. Um segundo segredo aleatório de até 256 caracteres, com letras, números, `_` ou `-`, será usado em `TELEGRAM_WEBHOOK_SECRET`. Não coloque nenhum deles no frontend ou no Git.
 3. Depois que o backend gratuito estiver implantado, conecte o webhook no painel de fontes. Envie `/id` em conversa privada com o bot; ele responde seu ID numérico. Autorize esse ID no backend. Para grupos, obtenha autorização dos administradores, adicione o bot e configure o ID do chat. O [modo de privacidade](https://core.telegram.org/bots/features#privacy-mode) limita o que bots veem em grupos.
-4. O bot só guarda links oficiais e metadados de PDFs para revisão; não copia histórico de grupos nem publica questões automaticamente.
+4. O bot só guarda links oficiais e metadados de PDFs para revisão; não copia histórico de grupos nem publica questões automaticamente. O administrador pode pesquisar o texto, nome do arquivo, link ou ID do chat entre as mensagens já recebidas pelo bot. Não há busca geral em todo o Telegram.
 
 ## 3. Agendamento diário gratuito
 

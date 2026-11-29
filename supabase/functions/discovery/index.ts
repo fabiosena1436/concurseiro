@@ -162,6 +162,12 @@ async function adminAction(action: string, data: Record<string, unknown>, uid: s
     }
     return {added, existing};
   }
+  if (action === 'searchTelegramInbox') {
+    const query = clean(data.query, 100);
+    if (query.length < 2) throw new Error('Digite pelo menos dois caracteres para pesquisar mensagens.');
+    const rows = requireData(await client.rpc('search_telegram_inbox', {p_query: query})) as Record<string, unknown>[];
+    return {items: rows.map(inbox), nextCursor: null};
+  }
   if (action === 'listSourceCandidates' || action === 'listTelegramInbox') {
     const table = action === 'listSourceCandidates' ? 'source_candidates' : 'telegram_inbox';
     const cursor = clean(data.cursor, 100);

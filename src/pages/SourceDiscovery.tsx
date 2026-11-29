@@ -1,6 +1,6 @@
 import {useEffect, useState} from 'react';
 import {Alert, Button, Card, CardContent, Checkbox, FormControlLabel, Link, Stack, TextField, Typography} from '@mui/material';
-import {configureTelegramWebhook, getDiscoverySettings, getTelegramWebhookStatus, importSourceCandidates, listSourceCandidates, listTelegramInbox, reviewSourceCandidate, runDiscoverySearch, saveDiscoverySettings} from '../services/catalogService';
+import {configureTelegramWebhook, getDiscoverySettings, getTelegramWebhookStatus, importSourceCandidates, listSourceCandidates, listTelegramInbox, reviewSourceCandidate, runDiscoverySearch, saveDiscoverySettings, searchTelegramInbox} from '../services/catalogService';
 import type {TelegramWebhookStatus} from '../services/catalogService';
 import type {DiscoverySettings, Paper, SourceCandidate, TelegramInboxItem} from '../types/catalog';
 
@@ -28,6 +28,7 @@ export function SourceDiscovery({onSelect}: {onSelect: (paper: Paper) => void}) 
   const [settings, setSettings] = useState<DiscoverySettings>({enabled: false, terms: []});
   const [topics, setTopics] = useState('');
   const [telegramItems, setTelegramItems] = useState<TelegramInboxItem[]>([]);
+  const [telegramQuery, setTelegramQuery] = useState('');
   const [telegramStatus, setTelegramStatus] = useState<TelegramWebhookStatus | null>(null);
   const load = async (next?: string) => {
     const page = await listSourceCandidates(next);
@@ -45,7 +46,7 @@ export function SourceDiscovery({onSelect}: {onSelect: (paper: Paper) => void}) 
   };
   const refreshTelegram = async () => {
     setBusy(true); setError('');
-    try {setTelegramItems((await listTelegramInbox()).items);} catch (e) {setError(e instanceof Error ? e.message : String(e));} finally {setBusy(false);}
+    try {setTelegramItems((telegramQuery.trim() ? await searchTelegramInbox(telegramQuery.trim()) : await listTelegramInbox()).items);} catch (e) {setError(e instanceof Error ? e.message : String(e));} finally {setBusy(false);}
   };
   const select = (candidate: SourceCandidate) => {
     onSelect({id: crypto.randomUUID(), title: candidate.title, year: candidate.year, banca: candidate.banca, concurso: candidate.title, orgao: candidate.orgao, tipo: '', cargo: candidate.cargo, escolaridade: '', materias: [], pdfPath: '', sourceUrl: candidate.url, attribution: `Fonte: ${new URL(candidate.url).hostname}`, status: 'draft', rightsConfirmed: false});
@@ -63,7 +64,7 @@ export function SourceDiscovery({onSelect}: {onSelect: (paper: Paper) => void}) 
     {cursor && <Button disabled={busy} onClick={() => void load(cursor).catch(e => setError(String(e)))}>Carregar mais</Button>}
     <Typography variant="h6">Recebidos pelo Telegram</Typography><Typography color="text.secondary">O bot registra mensagens e metadados de PDFs enviados por usuários autorizados. Envie /id ao bot em uma conversa privada para descobrir seu ID. Confira a origem no Telegram antes de cadastrar ou publicar.</Typography><Stack direction="row" gap={1} flexWrap="wrap"><Button disabled={busy} variant="outlined" onClick={() => void run(async () => {await configureTelegramWebhook(); setTelegramStatus(await getTelegramWebhookStatus()); setMessage('Webhook do Telegram conectado.');})}>Conectar bot ao webhook</Button><Button disabled={busy} onClick={() => void run(async () => {setTelegramStatus(await getTelegramWebhookStatus());})}>Verificar conexão</Button></Stack>
     {telegramStatus && <Alert severity={telegramStatus.connected ? 'success' : 'warning'}>{telegramStatus.connected ? 'Webhook conectado' : 'Webhook ainda não conectado'} · {telegramStatus.pending} mensagens pendentes{telegramStatus.lastError ? ` · Último erro: ${telegramStatus.lastError}` : ''}</Alert>}
-    <Button disabled={busy} onClick={() => void refreshTelegram()}>Atualizar mensagens</Button>
+    <Stack direction={{xs: 'column', sm: 'row'}} gap={1}><TextField label="Pesquisar mensagens, arquivos ou links recebidos" value={telegramQuery} onChange={e => setTelegramQuery(e.target.value)} inputProps={{maxLength: 100}} fullWidth/><Button disabled={busy || telegramQuery.trim().length === 1} onClick={() => void refreshTelegram()}>Pesquisar</Button></Stack>
     {telegramItems.length === 0 && <Typography variant="body2">Nenhuma mensagem recebida pelo bot.</Typography>}
     {telegramItems.map(item => <Card key={item.id} variant="outlined"><CardContent><Typography fontWeight={700}>{item.fileName || 'Mensagem com links'} · {new Date(item.receivedAt).toLocaleString('pt-BR')}</Typography><Typography variant="body2" sx={{whiteSpace: 'pre-wrap', overflowWrap: 'anywhere'}}>{item.text || 'Anexo sem legenda'}</Typography><Typography variant="caption" color="text.secondary">Chat {item.chatId} · mensagem {item.messageId} · {item.mimeType || 'texto'}</Typography></CardContent></Card>)}
   </Stack>;

@@ -10,11 +10,11 @@ O módulo usa Firebase Auth para identificar candidatos e Supabase Edge/Postgres
 | Busca de fontes e caixa do Telegram | Aba **Fontes** do painel administrativo chama `discovery` | Segredos Tavily/Telegram e webhook ainda pendentes |
 | Aprendizado, Modo Prova e painel adaptativo | Novas rotas e chamada à Edge Function `study` | Publicação do frontend e teste com usuário real |
 
-As três migrações e as Edge Functions `discovery`, `study` e `catalog` foram aplicadas no projeto Supabase `concurseiro` em 28/11/2026. O frontend ainda exige publicação e teste com uma conta real. A migração não altera nem remove coleções Firebase existentes.
+As quatro migrações e as Edge Functions `discovery`, `study` e `catalog` foram aplicadas no projeto Supabase `concurseiro` em 28/11/2026. O frontend ainda exige publicação e teste com uma conta real. A migração não altera nem remove coleções Firebase existentes.
 
 ## Instalação
 
-1. As migrações SQL `20261125000000_discovery.sql`, `20261128000000_study.sql` e `20261128000001_catalog.sql` já foram aplicadas no projeto Supabase `vgykwicsfguwlxztmiqp`.
+1. As migrações SQL `20261125000000_discovery.sql`, `20261128000000_study.sql`, `20261128000001_catalog.sql` e `20261128000002_telegram_search.sql` já foram aplicadas no projeto Supabase `vgykwicsfguwlxztmiqp`.
 2. Os segredos `GEMINI_API_KEY`, `GEMINI_MODEL` e `STUDY_AI_PROVIDER` foram cadastrados no projeto Supabase por autorização do proprietário, sem incluir o valor no Git. `SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY` são fornecidos pelo Supabase ao servidor. Nunca coloque essas chaves no frontend.
 3. As funções `discovery`, `study` e `catalog` foram publicadas com `--no-verify-jwt`, pois verificam tokens Firebase via chaves públicas do Google. Para republicar: `supabase functions deploy discovery study catalog --project-ref vgykwicsfguwlxztmiqp --use-api --no-verify-jwt`.
 4. Configure Tavily e Telegram conforme [ativacao-descoberta.md](ativacao-descoberta.md), conecte o webhook pelo painel administrativo e teste a busca manual.
