@@ -18,4 +18,5 @@ test('usa somente gabarito final da prova correta e preserva a anulação', asyn
   assert.equal(verifiedAnswerForDraft(paper, question(40)).correctAnswer, 3);
   assert.equal(verifiedAnswerForDraft({...paper, year: 2026}, question(1)), null);
   assert.equal(verifiedAnswerForDraft(paper, {...question(1), sourceText: 'Questão 01\n(A) A'}), null);
+  assert.equal(verifiedAnswerForDraft(paper, {...question(1), options: ['B', 'A', 'C', 'D', 'E']}), null);
 });
