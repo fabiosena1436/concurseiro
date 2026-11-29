@@ -82,3 +82,11 @@ export const pdfUrl = (path: string) => {
   if (!match) throw new Error('Caminho do PDF inválido.');
   return `${endpoint}?id=${encodeURIComponent(match[1])}&kind=${match[2]}`;
 };
+
+export async function downloadPaperPdf(paper: Paper): Promise<File> {
+  const token = await auth.currentUser?.getIdToken();
+  if (!token) throw new Error('Entre na conta de administrador.');
+  const response = await fetch(pdfUrl(paper.pdfPath), {headers: {Authorization: `Bearer ${token}`}});
+  if (!response.ok) throw new Error('Não foi possível abrir o PDF salvo. Tente novamente.');
+  return new File([await response.blob()], `${paper.title}.pdf`, {type: 'application/pdf'});
+}
