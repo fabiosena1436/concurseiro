@@ -7,14 +7,14 @@ O módulo usa Firebase Auth para identificar candidatos e Supabase Edge/Postgres
 | Recurso | Integração no código | Serviço online necessário |
 | --- | --- | --- |
 | Cadastro de provas, PDFs, questões, importação e treinos | Telas existentes ligadas à nova função `catalog` | Migração do catálogo e Edge Function `catalog` |
-| Busca de fontes e caixa do Telegram | Aba **Fontes** do painel administrativo chama `discovery` | Webhook e segredos configurados; falta autorizar o ID do administrador e agendar a pesquisa diária |
+| Busca de fontes e caixa do Telegram | Aba **Fontes** do painel administrativo chama `discovery` | Recebimento de link confirmado; agendamento das 08:00 ativo, aguardando temas e ativação pelo administrador |
 | Aprendizado, Modo Prova e painel adaptativo | Novas rotas e chamada à Edge Function `study` | Publicação do frontend e teste com usuário real |
 
-As quatro migrações e as Edge Functions `discovery`, `study` e `catalog` foram aplicadas no projeto Supabase `concurseiro` em 28/11/2026. O frontend ainda exige publicação e teste com uma conta real. A migração não altera nem remove coleções Firebase existentes.
+As cinco migrações e as Edge Functions `discovery`, `study` e `catalog` foram aplicadas no projeto Supabase `concurseiro` em 28/11/2026. O frontend foi publicado; o recebimento de link pelo bot foi validado com a conta administrativa. Ainda faltam testes de ponta a ponta do estudo e da publicação de provas com contas reais. A migração não altera nem remove coleções Firebase existentes.
 
 ## Instalação
 
-1. As migrações SQL `20261125000000_discovery.sql`, `20261128000000_study.sql`, `20261128000001_catalog.sql` e `20261128000002_telegram_search.sql` já foram aplicadas no projeto Supabase `vgykwicsfguwlxztmiqp`.
+1. As migrações SQL `20261125000000_discovery.sql`, `20261128000000_study.sql`, `20261128000001_catalog.sql`, `20261128000002_telegram_search.sql` e `20261128000003_discovery_cron.sql` já foram aplicadas no projeto Supabase `vgykwicsfguwlxztmiqp`.
 2. Os segredos `GEMINI_API_KEY`, `GEMINI_MODEL` e `STUDY_AI_PROVIDER` foram cadastrados no projeto Supabase por autorização do proprietário, sem incluir o valor no Git. `SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY` são fornecidos pelo Supabase ao servidor. Nunca coloque essas chaves no frontend.
 3. As funções `discovery`, `study` e `catalog` foram publicadas com `--no-verify-jwt`, pois verificam tokens Firebase via chaves públicas do Google. Para republicar: `supabase functions deploy discovery study catalog --project-ref vgykwicsfguwlxztmiqp --use-api --no-verify-jwt`.
 4. Configure Tavily e Telegram conforme [ativacao-descoberta.md](ativacao-descoberta.md), conecte o webhook pelo painel administrativo e teste a busca manual.
@@ -36,7 +36,7 @@ O painel mostra totais, aproveitamento por disciplina, sessões recentes e um at
 - Questões de direito ou legislação são bloqueadas até existir verificação de fontes oficiais. Nenhum texto jurídico gerado por IA é apresentado como validado.
 - No modo Aprendizado com dificuldade Progressiva, a próxima questão é escolhida de um conjunto pré-gerado de níveis básico, intermediário e avançado de acordo com o acerto ou erro. A comparação semântica de enunciados e o professor virtual ainda não estão implementados. Somente o administrador pode inserir materiais no acervo.
 - Questões publicadas no acervo têm gabarito público na consulta de detalhes; por isso o Modo Prova usa questões autorais geradas no backend privado.
-- A busca manual de fontes e o webhook do Telegram estão publicados. A caixa de entrada só registra links e PDFs enviados por IDs autorizados; falta autorizar o ID do administrador. A pesquisa diária ainda depende de um agendador. O bot não publica provas nem questões automaticamente.
+- A busca manual de fontes e o webhook do Telegram estão publicados. O ID do administrador foi autorizado e o recebimento de um link foi validado. A caixa de entrada só registra links e PDFs enviados por IDs autorizados. O agendador diário está ativo, mas as preferências seguem desativadas até o administrador cadastrar temas. O bot não publica provas nem questões automaticamente.
 
 ## Verificação
 

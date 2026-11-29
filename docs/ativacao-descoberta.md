@@ -17,9 +17,8 @@ Esta é a configuração escolhida em 25/11/2026 para não pedir cartão nem per
 
 ## 3. Agendamento diário gratuito
 
-1. A primeira opção é [Supabase Cron](https://supabase.com/docs/guides/cron), dentro do mesmo projeto gratuito; confirme sua disponibilidade no projeto criado. Se não estiver disponível, crie uma conta em [cron-job.org](https://cron-job.org/en/). Esse serviço informa que é gratuito e aceita [POST e cabeçalhos personalizados](https://cron-job.org/en/faq/).
-2. Depois da implantação do backend, agende uma chamada diária a `https://vgykwicsfguwlxztmiqp.supabase.co/functions/v1/discovery?mode=cron`. Caso use cron-job.org, configure método `POST` e o cabeçalho `X-Discovery-Cron-Key` com o segredo correspondente no backend. Escolha 08:00 no fuso de São Paulo, ou 11:00 UTC. Não coloque o segredo na URL.
-3. No painel de fontes, cadastre até cinco temas e ative a pesquisa diária. A função processa **um tema por dia em rodízio** e ignora chamadas repetidas no mesmo dia. Isso usa aproximadamente 30 créditos Tavily por mês. O [limite de 30 segundos do cron-job.org](https://cron-job.org/en/faq/) motivou uma única busca por execução na implementação atual.
+1. O job `concurseiro-daily-discovery` foi criado no [Supabase Cron](https://supabase.com/docs/guides/cron) com `pg_cron` e `pg_net`. Ele chama a Edge Function todos os dias às 11:00 UTC, 08:00 em São Paulo, usando uma chave guardada no Supabase Vault. A chamada de teste retornou HTTP 200 e `skipped: disabled`.
+2. No painel de fontes, cadastre até cinco temas e ative a pesquisa diária. A função processa **um tema por dia em rodízio** e ignora chamadas repetidas no mesmo dia. Com a preferência desativada ou sem temas, o job não consome créditos Tavily. Com a preferência ativa, usa aproximadamente 30 créditos Tavily por mês.
 
 ## 4. IA para organizar questões e ajudar alunos
 
@@ -27,14 +26,14 @@ A nova chave Gemini já foi colocada no backend. Uma chamada curta ao modelo `ge
 
 ## 5. Backend sem cartão
 
-O site mantém Firebase Auth e funções antigas já publicadas. A descoberta, o bot, o novo acervo e o estudo inteligente usam o projeto Supabase Free `vgykwicsfguwlxztmiqp`. As migrações, Edge Functions, chaves Tavily/Telegram e webhook foram publicados; ainda faltam o ID autorizado para recebimento pelo bot e o agendamento diário. [Cloud Functions exige Blaze](https://firebase.google.com/docs/functions/faq-and-troubleshooting); nenhuma nova Function será implantada no Firebase sob a exigência de zero cartão. O assistente de IA dos simulados antigos ainda usa sua Function Firebase existente.
+O site mantém Firebase Auth e funções antigas já publicadas. A descoberta, o bot, o novo acervo e o estudo inteligente usam o projeto Supabase Free `vgykwicsfguwlxztmiqp`. As migrações, Edge Functions, chaves Tavily/Telegram, webhook, ID do administrador e agendamento diário foram configurados. Um link enviado pelo administrador ao bot foi registrado. Falta cadastrar temas e ativar a preferência diária no painel. [Cloud Functions exige Blaze](https://firebase.google.com/docs/functions/faq-and-troubleshooting); nenhuma nova Function será implantada no Firebase sob a exigência de zero cartão. O assistente de IA dos simulados antigos ainda usa sua Function Firebase existente.
 
 ### Ativar o projeto Supabase
 
 1. A migração `supabase/migrations/20261125000000_discovery.sql` já foi aplicada. Ela cria a fila de fontes, caixa de entrada do Telegram, preferências, registro de execuções e limite diário. Todas as tabelas têm RLS ativo e nenhuma política pública.
-2. Em [Edge Function Secrets](https://supabase.com/dashboard/project/vgykwicsfguwlxztmiqp/settings/functions), `TAVILY_API_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET` e `DISCOVERY_CRON_KEY` já estão cadastrados. Cadastre `TELEGRAM_ALLOWED_USER_IDS` com seu ID numérico, obtido com `/id` depois de abrir o bot indicado no painel e tocar em **Iniciar**. `TELEGRAM_ALLOWED_CHAT_IDS` é opcional, para grupos autorizados. Os segredos `SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY` são [fornecidos automaticamente pelo Supabase](https://supabase.com/docs/guides/functions/secrets). Não use chave secreta no navegador.
+2. Em [Edge Function Secrets](https://supabase.com/dashboard/project/vgykwicsfguwlxztmiqp/settings/functions), `TAVILY_API_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `DISCOVERY_CRON_KEY` e `TELEGRAM_ALLOWED_USER_IDS` já estão cadastrados. `TELEGRAM_ALLOWED_CHAT_IDS` é opcional, para grupos autorizados. Os segredos `SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY` são [fornecidos automaticamente pelo Supabase](https://supabase.com/docs/guides/functions/secrets). Não use chave secreta no navegador.
 3. A função `discovery` já foi publicada. Para republicar, use `supabase functions deploy discovery --project-ref vgykwicsfguwlxztmiqp --use-api --no-verify-jwt`. A configuração `verify_jwt = false` em `supabase/config.toml` é necessária porque o site envia tokens Firebase; a função verifica assinatura, projeto e permissão de administrador antes de acessar o banco.
-4. Entre como administrador no site, abra **Fontes para análise**, clique em **Conectar bot ao webhook**, envie `/id` ao bot e coloque o número recebido em `TELEGRAM_ALLOWED_USER_IDS`. Volte ao painel e teste **Verificar conexão** e uma pesquisa manual. Configure o agendamento diário por último.
+4. O recebimento do link pelo bot já foi confirmado. Entre como administrador no site, abra **Fontes para análise** e cadastre até cinco temas se quiser ativar a pesquisa diária. A busca manual pode ser testada na mesma tela.
 
 O frontend chama `https://vgykwicsfguwlxztmiqp.supabase.co/functions/v1/discovery` por padrão. Se mudar de projeto, ajuste `VITE_DISCOVERY_ENDPOINT` no ambiente de build. O endereço público do projeto não é uma credencial. A chave Tavily e o token Telegram ficam somente nos segredos da Edge Function.
 
