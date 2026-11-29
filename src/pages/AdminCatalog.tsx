@@ -6,6 +6,7 @@ import type {BankQuestion, Paper, Taxonomy} from '../types/catalog';
 import {SourceDiscovery} from './SourceDiscovery';
 import {splitPaperText} from '../services/paperText';
 import {extractPaperPdfText} from '../services/pdfText';
+import {CUIDADOR_KEY_URL, verifiedAnswerForDraft} from '../services/verifiedAnswerKeys';
 
 const newPaper = (): Paper => ({id: crypto.randomUUID(), title: '', year: new Date().getFullYear(), banca: '', concurso: '', orgao: '', tipo: '', cargo: '', escolaridade: '', materias: [], pdfPath: '', status: 'draft', rightsConfirmed: false});
 const newQuestion = (paper?: Paper): BankQuestion => ({id: '', paperId: paper?.id ?? '', sourceText: '', text: '', format: 'multiple', options: ['', '', '', '', ''], correctAnswer: null, explanation: '', subject: '', topic: '', banca: paper?.banca ?? '', year: paper?.year ?? 0, concurso: paper?.concurso ?? '', tipo: paper?.tipo ?? '', orgao: paper?.orgao ?? '', cargo: paper?.cargo ?? '', escolaridade: paper?.escolaridade ?? '', adapted: false, status: 'draft', warnings: [], version: 0});
@@ -98,8 +99,22 @@ export function AdminCatalog() {
           await savePaper(draft); setPaper(draft); setQuestion(newQuestion(draft));
         }
       }
+      const numbered = collected.map(item => ({item, key: verifiedAnswerForDraft(draft, item)})).filter((entry): entry is {item: BankQuestion; key: NonNullable<ReturnType<typeof verifiedAnswerForDraft>>} => !!entry.key);
+      const unique = new Set(numbered.map(entry => entry.key.number));
+      let officialAnswers = 0;
+      if (unique.size === numbered.length && numbered.length) {
+        for (const entry of numbered) {
+          setImportProgress(`Conferindo gabarito oficial: questão ${entry.key.number}...`);
+          if (entry.item.number === entry.key.number && entry.item.correctAnswer === entry.key.correctAnswer) {officialAnswers++; continue;}
+          const next: BankQuestion = {...entry.item, number: entry.key.number, correctAnswer: entry.key.correctAnswer, observations: `Gabarito final oficial: ${CUIDADOR_KEY_URL}`, warnings: [...new Set([...(entry.item.warnings ?? []), entry.key.warning])], explanation: ''};
+          const saved = await saveQuestion(next);
+          Object.assign(entry.item, next, {version: saved.version});
+          officialAnswers++;
+        }
+        setDrafts([...collected]);
+      }
       await refresh();
-      setMessage(`${collected.length} questões viraram rascunhos privados. IA usada: ${[...used].map(name => providerNames[name] ?? name).join(', ') || 'configurada'}. Confira os dados da prova e o gabarito antes de publicar.`);
+      setMessage(`${collected.length} questões viraram rascunhos privados. ${officialAnswers ? `${officialAnswers} respostas vinculadas ao gabarito final da prefeitura; questão anulada permanece sem resposta.` : 'Nenhum gabarito foi aplicado automaticamente.'} IA usada: ${[...used].map(name => providerNames[name] ?? name).join(', ') || 'configurada'}. Justificativas ainda exigem verificação antes da publicação.`);
     } catch (e) {
       setError(`${e instanceof Error ? e.message : 'Não foi possível importar o PDF.'}${savedPaper ? ' A prova está salva como rascunho. Use “Retomar importação” para tentar novamente.' : ''}`);
       if (savedPaper) await refresh().catch(() => undefined);
