@@ -23,6 +23,7 @@ const BankTraining = lazy(() => import('../pages/QuestionCatalog').then(module =
 const BankHistory = lazy(() => import('../pages/QuestionCatalog').then(module => ({default: module.BankHistory})));
 const AdminCatalog = lazy(() => import('../pages/AdminCatalog').then(module => ({default: module.AdminCatalog})));
 const IntelligentStudy = lazy(() => import('../pages/IntelligentStudy').then(module => ({default: module.IntelligentStudy})));
+const StudyHub = lazy(() => import('../pages/StudyHub').then(module => ({default: module.StudyHub})));
 const IntelligentStudySession = lazy(() => import('../pages/IntelligentStudy').then(module => ({default: module.IntelligentStudySession})));
 const page = (element: React.ReactNode) => <Suspense fallback={<Loader>Carregando página...</Loader>}>{element}</Suspense>;
 
@@ -76,7 +77,8 @@ export const router = createBrowserRouter([
           },
           {path: "/treinos/:id", element: page(<BankTraining />)},
           {path: "/treinos", element: page(<BankHistory />)},
-          {path: "/estudo-inteligente", element: page(<IntelligentStudy />)},
+          {path: "/estudo-inteligente", element: page(<StudyHub />)},
+          {path: "/estudo-inteligente/gerar", element: page(<IntelligentStudy />)},
           {path: "/estudo-inteligente/sessao/:id", element: page(<IntelligentStudySession />)},
         ]
       },

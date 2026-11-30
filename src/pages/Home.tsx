@@ -13,7 +13,7 @@ const emptyFacets: QuestionFacets = {bancas: [], materias: [], assuntos: [], org
 const paths = [
   {icon: <FactCheckOutlinedIcon/>, title: 'Questões por filtro', description: 'Escolha matéria, banca e assunto. Veja o que está disponível antes de começar.', to: '/questoes', action: 'Explorar questões'},
   {icon: <AutoStoriesOutlinedIcon/>, title: 'Provas de origem', description: 'Encontre cadernos anteriores com banca, cargo, ano e fonte identificados.', to: '/provas', action: 'Ver provas'},
-  {icon: <PsychologyOutlinedIcon/>, title: 'Estudo com IA', description: 'Receba orientação no seu estudo e pratique questões autorais identificadas como IA.', to: '/estudo-inteligente', action: 'Abrir assistente'},
+  {icon: <PsychologyOutlinedIcon/>, title: 'Espaço de estudo', description: 'Encontre questões do acervo, continue seus treinos e use a IA quando precisar.', to: '/estudo-inteligente', action: 'Começar a estudar'},
 ];
 
 export const Home = () => {
