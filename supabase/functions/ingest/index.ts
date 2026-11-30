@@ -3,6 +3,7 @@ import {createRemoteJWKSet, jwtVerify} from 'npm:jose@6';
 import * as pdfjs from 'npm:pdfjs-dist@6.5.438/legacy/build/pdf.mjs';
 import {aiJsonWithFallback} from '../_shared/ai.mjs';
 import {clean, filterKeys} from '../_shared/catalogCore.mjs';
+import {questionChunks} from '../_shared/ingestCore.mjs';
 
 type Data = Record<string, any>;
 const projectId = 'simulado-concurso-ia';
@@ -97,30 +98,6 @@ async function extractText(bytes: Uint8Array) {
   } finally {await loading.destroy();}
 }
 
-function questionChunks(text: string): string[] {
-  const markers = [...text.matchAll(/(?:^|\n)\s*Quest(?:ã|a)o\s*(\d{1,3})\b/gim)];
-  if (markers.length < 3 || markers.length > 100) throw new Error('O PDF não apresenta entre 3 e 100 questões numeradas com texto selecionável.');
-  const preface = text.slice(0, markers[0].index);
-  const lastPage = preface.lastIndexOf('\n\nPágina ');
-  const passage = (lastPage >= 0 ? preface.slice(lastPage) : preface).trim().slice(-6000);
-  const range = /quest(?:õ|o)es?\s+de\s+(\d{1,3})\s+a\s+(\d{1,3})/i.exec(passage);
-  const result: string[] = [];
-  let chunk = '';
-  let count = 0;
-  let context = '';
-  for (let index = 0; index < markers.length; index++) {
-    const number = Number(markers[index][1]);
-    const block = text.slice(markers[index].index, markers[index + 1]?.index ?? text.length).trim();
-    const nextContext = range && number >= Number(range[1]) && number <= Number(range[2]) ? `Texto base para as questões ${range[1]} a ${range[2]} (não é uma questão):\n${passage}\n\n` : '';
-    if (nextContext.length + block.length > 14000) throw new Error(`Questão ${number} grande demais para importar automaticamente.`);
-    if (chunk && (count >= 4 || chunk.length + block.length + 2 > 11000 || context !== nextContext)) {result.push(chunk.trim()); chunk = ''; count = 0;}
-    if (!chunk) {chunk = nextContext; context = nextContext;}
-    chunk += `${block}\n\n`; count++;
-  }
-  if (chunk.trim()) result.push(chunk.trim());
-  return result;
-}
-
 async function startJob(client: ReturnType<typeof db>, candidate: Data) {
   const bytes = await downloadPdf(candidate.url);
   const text = await extractText(bytes);
@@ -142,27 +119,40 @@ async function processChunk(client: ReturnType<typeof db>, job: Data) {
   const index = Number(job.next_chunk);
   if (!Array.isArray(chunks) || typeof chunks[index] !== 'string') throw new Error('Bloco de prova indisponível.');
   const raw = chunks[index];
-  const prompt = `Extraia questões desta prova para rascunhos privados. Preserve literalmente enunciados e alternativas; não resuma nem reescreva. Não invente gabarito ou justificativa. Ignore cabeçalhos, números de página e o texto base como questão. Para cada questão forneça number, sourceText (questão original completa), text (enunciado sem alternativas), options (A a E, sem trocar ordem), format (multiple ou true_false), subject, topic e warnings (imagem, fórmula, tabela, trecho ilegível ou dúvida). Se houver texto base, não o misture às alternativas. Extraia paper (banca, concurso, orgao, cargo, escolaridade, materias, year) apenas quando explícito. JSON {"paper":{},"questions":[...]}. Texto:\n${raw}`;
+  const prompt = `Extraia questões desta prova para rascunhos privados. Preserve literalmente enunciados e alternativas; não resuma nem reescreva. Não invente gabarito ou justificativa. Ignore cabeçalhos, números de página e o texto base como questão. Para cada questão forneça number, sourceText (questão original completa), text (enunciado sem alternativas), options (A a E, sem trocar ordem), format (multiple ou true_false), subject, topic e warnings (imagem, fórmula, tabela, trecho ilegível ou dúvida). Se houver texto base, não o misture às alternativas. Extraia paper (banca, concurso, orgao, cargo, escolaridade, materias, year) da capa apenas quando explícito. JSON {"paper":{},"questions":[...]}. Texto:\n${raw}`;
   const {data, provider} = await aiJsonWithFallback(prompt);
   const expected = [...raw.matchAll(/(?:^|\n)\s*Quest(?:ã|a)o\s*(\d{1,3})\b/gim)].map(match => Number(match[1]));
   if (!Array.isArray(data?.questions) || data.questions.length !== expected.length || expected.length > 4) throw new Error('A IA não extraiu todas as questões deste bloco.');
-  const actual = data.questions.map((item: Data) => {
-    const markers = [...clean(item.sourceText, 20000).matchAll(/\bQuest(?:ã|a)o\s*(\d{1,3})\b/gim)];
-    return markers.length === 1 ? Number(markers[0][1]) : 0;
-  });
+  const actual = data.questions.map((item: Data) => Number(item.number));
   if (actual.some((number: number, itemIndex: number) => number !== expected[itemIndex])) throw new Error('A numeração extraída não coincide com a prova.');
   const paperRow = checked(await client.from('catalog_papers').select('data').eq('id', job.paper_id).single()) as Data;
-  const paper = paperRow.data;
+  let paper = paperRow.data;
+  if (index === 0 && data.paper && typeof data.paper === 'object' && !Array.isArray(data.paper)) {
+    const inferred = data.paper as Data;
+    const changes: Data = {};
+    for (const field of ['banca', 'concurso', 'orgao', 'cargo', 'escolaridade']) {
+      const value = clean(inferred[field]);
+      if (value && (!paper[field] || /^A (confirmar|identificar)$/i.test(paper[field]) || field === 'concurso')) changes[field] = value;
+    }
+    if (Array.isArray(inferred.materias)) {
+      const materias = inferred.materias.map((value: unknown) => clean(value)).filter(Boolean).slice(0, 5);
+      if (materias.length) changes.materias = materias;
+    }
+    const year = Number(inferred.year);
+    if (Number.isInteger(year) && year >= 1900 && year <= new Date().getFullYear() + 1) changes.year = year;
+    if (Object.keys(changes).length) {
+      paper = {...paper, ...changes, updatedAt: now()};
+      checked(await client.from('catalog_papers').update({data: paper, filter_keys: filterKeys(paper, 'paper'), updated_at: now()}).eq('id', job.paper_id));
+    }
+  }
   const contextText = /Texto base para as questões[^:]*:\n([\s\S]*?)(?=\n\s*Quest(?:ã|a)o\s*\d+)/i.exec(raw)?.[1]?.trim().slice(0, 10000) ?? '';
   for (let itemIndex = 0; itemIndex < data.questions.length; itemIndex++) {
     const item = data.questions[itemIndex];
     const original = clean(item.sourceText, 20000);
-    const numberMarkers = [...original.matchAll(/\bQuest(?:ã|a)o\s*(\d{1,3})\b/gim)];
-    const number = numberMarkers.length === 1 ? numberMarkers[0][1].padStart(2, '0') : '';
+    const number = String(expected[itemIndex]).padStart(2, '0');
     const id = `${job.id.slice(0, 30)}-${index}-${itemIndex}`;
     const warnings = Array.isArray(item.warnings) ? item.warnings.map((value: unknown) => clean(value)).filter(Boolean) : [];
     warnings.push('Gabarito e justificativa ainda não verificados.');
-    if (!number) warnings.push('Número da questão não confirmado.');
     if (/\b(imagem|figura|gráfico|tabela)\b/i.test(original)) warnings.push('Confira a imagem, figura, gráfico ou tabela no PDF original.');
     const question = {id, paperId: job.paper_id, number, sourceText: original || raw, contextText, text: clean(item.text, 20000), options: Array.isArray(item.options) ? item.options.slice(0, 5).map((value: unknown) => clean(value, 4000)) : [], format: item.format === 'true_false' ? 'true_false' : 'multiple', subject: clean(item.subject) || 'A confirmar', topic: clean(item.topic) || 'A confirmar', correctAnswer: null, explanation: '', warnings, adapted: false, status: 'draft', version: 1, banca: paper.banca, year: paper.year, concurso: paper.concurso, tipo: paper.tipo, orgao: paper.orgao, cargo: paper.cargo, escolaridade: paper.escolaridade, createdAt: now(), updatedAt: now()};
     checked(await client.from('catalog_questions').upsert({id, paper_id: job.paper_id, data: question, status: 'draft', identity_key: await hash(`${job.paper_id}|${number || question.text}`), filter_keys: filterKeys(question, 'question'), version: 1}, {onConflict: 'id', ignoreDuplicates: true}));
@@ -240,11 +230,11 @@ async function adminAction(action: string, input: Data) {
   }
   if (action === 'retry') {
     const id = clean(input.id, 100);
-    const failed = checked(await client.from('ingest_jobs').select('id,paper_id').eq('id', id).eq('status', 'failed').maybeSingle()) as Data | null;
+    const failed = checked(await client.from('ingest_jobs').select('id,paper_id').eq('id', id).in('status', ['failed', 'skipped']).maybeSingle()) as Data | null;
     if (!failed) throw new Error('Lote indisponível para nova tentativa.');
     const result = failed.paper_id
-      ? checked(await client.from('ingest_jobs').update({status: 'extracting', issue: '', updated_at: now()}).eq('id', id).eq('status', 'failed').select('id').maybeSingle()) as Data | null
-      : checked(await client.from('ingest_jobs').delete().eq('id', id).eq('status', 'failed').select('id').maybeSingle()) as Data | null;
+      ? checked(await client.from('ingest_jobs').update({status: 'extracting', issue: '', updated_at: now()}).eq('id', id).in('status', ['failed', 'skipped']).select('id').maybeSingle()) as Data | null
+      : checked(await client.from('ingest_jobs').delete().eq('id', id).in('status', ['failed', 'skipped']).select('id').maybeSingle()) as Data | null;
     if (!result) throw new Error('Lote indisponível para nova tentativa.');
     return {id};
   }
@@ -253,6 +243,10 @@ async function adminAction(action: string, input: Data) {
     if (ready.length) {
       const papers = checked(await client.from('catalog_papers').select('id,status').in('id', ready.map(job => job.paper_id))) as Data[];
       if (papers.length !== ready.length || papers.some(paper => paper.status !== 'published')) throw new Error('Publique ou descarte todos os lotes prontos antes de iniciar outra rodada.');
+      const questions = checked(await client.from('catalog_questions').select('paper_id,status').in('paper_id', ready.map(job => job.paper_id))) as Data[];
+      if (questions.some(question => question.status === 'draft') || ready.some(job => !questions.some(question => question.paper_id === job.paper_id && question.status === 'published'))) {
+        throw new Error('Publique ou arquive as questões de cada lote antes de iniciar outra rodada.');
+      }
     }
     checked(await client.from('ingest_jobs').update({status: 'extracting', issue: ''}).eq('status', 'quota'));
     checked(await client.from('ingest_control').update({enabled: true, phase: 'running', completed_in_cycle: 0, last_error: '', updated_at: now()}).eq('id', true));
