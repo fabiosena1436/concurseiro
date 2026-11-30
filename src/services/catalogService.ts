@@ -57,6 +57,7 @@ export const saveQuestion = (question: BankQuestion) => catalogCall<{id: string;
 export const deleteQuestion = (id: string) => catalogCall<{id: string}>('deleteQuestion', {id});
 export type PaperSuggestion = Partial<Pick<Paper, 'title' | 'year' | 'banca' | 'concurso' | 'orgao' | 'tipo' | 'cargo' | 'escolaridade' | 'materias'>>;
 export const importDrafts = (paperId: string, raw: string) => catalogCall<{drafts: BankQuestion[]; paper?: PaperSuggestion | null; provider?: string}>('importDrafts', {paperId, raw});
+export const suggestExplanations = (paperId: string, questionIds: string[]) => catalogCall<{suggestions: Array<{id: string; explanation: string; warning: string}>; provider: string}>('suggestExplanations', {paperId, questionIds});
 export const getAiProviderStatus = () => catalogCall<{configured: string[]}>('aiProviderStatus');
 export const startAttempt = (questionIds: string[]) => catalogCall<{id: string}>('startAttempt', {questionIds});
 export const startFilteredAttempt = (filters: CatalogFilters, quantity: number) => catalogCall<{id: string}>('startFilteredAttempt', {filters, quantity});

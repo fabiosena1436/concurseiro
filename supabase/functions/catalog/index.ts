@@ -202,6 +202,26 @@ async function handle(db: Client, action: string, input: Data, user: User): Prom
     adminOnly(user);
     return {configured: configuredProviders()};
   }
+  if (action === 'suggestExplanations') {
+    adminOnly(user);
+    const paperId = clean(input.paperId, 100);
+    const ids = Array.isArray(input.questionIds) ? input.questionIds.map((id: unknown) => clean(id, 100)) : [];
+    if (!paperId || !ids.length || ids.length > 5 || ids.some((id: string) => !/^[A-Za-z0-9_-]{1,100}$/.test(id))) fail(400, 'Selecione até 5 questões válidas.');
+    const paper = await row(db, 'catalog_papers', paperId);
+    if (!paper) fail(404, 'Prova não encontrada.');
+    const rows = checked((await db.from('catalog_questions').select('id,data,status').in('id', ids).eq('paper_id', paperId)) as any) as Data[];
+    if (rows.length !== ids.length || rows.some(q => q.status !== 'draft' || !Number.isInteger(q.data.correctAnswer) || !q.data.options?.[q.data.correctAnswer])) fail(400, 'As questões precisam estar em rascunho e ter gabarito confirmado.');
+    const concise = rows.map(q => ({id: q.id, number: q.data.number, subject: q.data.subject, text: clean(q.data.text, 6000), options: q.data.options, correctAnswer: q.data.correctAnswer, contextText: clean(q.data.contextText, 3000)}));
+    const prompt = `Você auxilia a revisão de provas. O gabarito informado já foi vinculado pelo administrador; não o altere. Redija justificativa objetiva em português para cada questão, explicando por que a alternativa indicada é correta e, quando possível, por que as demais não são. Use somente o enunciado, as alternativas e fatos que você consiga fundamentar com segurança. Não invente lei, artigo, data, fonte, citação ou cálculo. Se faltar contexto, houver ambiguidade, a alternativa parecer incorreta ou você não puder justificar com segurança, devolva explanation vazia e warning curto. JSON estrito: {"suggestions":[{"id":"...","explanation":"...","warning":"..."}]}. Questões: ${JSON.stringify(concise)}`;
+    const {data, provider} = await aiJsonWithFallback(prompt);
+    if (!Array.isArray(data?.suggestions)) fail(502, 'A IA não retornou justificativas válidas.');
+    const suggestions = ids.map((id: string) => {
+      const item = data.suggestions.find((value: Data) => value?.id === id);
+      const explanation = clean(item?.explanation, 8000);
+      return {id, explanation, warning: clean(item?.warning, 500) || (explanation ? '' : 'A IA não conseguiu justificar esta resposta com segurança.')};
+    });
+    return {suggestions, provider};
+  }
   if (action === 'importDrafts') {
     adminOnly(user);
     const paperId = clean(input.paperId, 100);
