@@ -43,22 +43,30 @@ export function PaperReview({paperId, onOpenEditor, onChanged, onBack}: {paperId
     const pending = questions.filter(q => q.status === 'draft' && Number.isInteger(q.correctAnswer) && !q.explanation.trim());
     if (!pending.length) throw new Error('Nenhuma questão com gabarito confirmado aguarda justificativa.');
     let prepared = 0;
+    let unresolvedCount = 0;
+    const saveSuggestions = async (batch: BankQuestion[]) => {
+      const result = await suggestExplanations(paperId, batch.map(q => q.id));
+      for (const suggestion of result.suggestions) {
+        if (!suggestion.explanation) {unresolvedCount++; continue;}
+        const q = batch.find(item => item.id === suggestion.id);
+        if (!q) continue;
+        const warnings = suggestion.warning ? [...new Set([...q.warnings, suggestion.warning])] : q.warnings;
+        await saveQuestion({...q, explanation: suggestion.explanation, warnings, status: 'draft'});
+        prepared++;
+      }
+    };
     try {
-      for (let index = 0; index < pending.length; index += 5) {
-        setProgress(`IA preparando justificativas: ${Math.min(index + 5, pending.length)} de ${pending.length} questões...`);
-        const batch = pending.slice(index, index + 5);
-        const result = await suggestExplanations(paperId, batch.map(q => q.id));
-        for (const suggestion of result.suggestions) {
-          if (!suggestion.explanation) continue;
-          const q = batch.find(item => item.id === suggestion.id);
-          if (!q) continue;
-          const warnings = suggestion.warning ? [...new Set([...q.warnings, suggestion.warning])] : q.warnings;
-          await saveQuestion({...q, explanation: suggestion.explanation, warnings, status: 'draft'});
-          prepared++;
+      for (let index = 0; index < pending.length; index += 2) {
+        setProgress(`IA preparando justificativas: ${Math.min(index + 2, pending.length)} de ${pending.length} questões...`);
+        const batch = pending.slice(index, index + 2);
+        try {await saveSuggestions(batch);}
+        catch (batchError) {
+          if (batch.length === 1) throw batchError;
+          for (const question of batch) await saveSuggestions([question]);
         }
       }
     } finally {setProgress('');}
-    setMessage(`${prepared} justificativas preparadas pela IA. Confira cada uma antes de publicar.`);
+    setMessage(`${prepared} justificativas preparadas pela IA. ${unresolvedCount ? `${unresolvedCount} questões exigem análise adicional. ` : ''}Confira cada uma antes de publicar.`);
   });
   const publish = () => void run(async () => {
     if (!paper) return;

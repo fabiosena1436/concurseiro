@@ -11,14 +11,18 @@ export const providerConfig = () => {
   if (!provider) throw new Error('Nenhuma chave de IA foi configurada no servidor.');
   return {provider, key: env(keyNames[provider])};
 };
-export async function aiJsonWithFallback(prompt, call = aiJson) {
+export async function aiJsonWithFallback(prompt, call = aiJson, validate = () => true) {
   const preferred = env('STUDY_AI_PROVIDER') || 'gemini';
   const providers = configuredProviders().sort((a, b) => Number(b === preferred) - Number(a === preferred));
   if (!providers.length) throw Object.assign(new Error('Nenhuma chave de IA foi configurada no servidor.'), {status: 503});
   const failures = [];
   let quotaFailures = 0;
   for (const provider of providers) {
-    try {return {data: await call(provider, env(keyNames[provider]), prompt), provider};}
+    try {
+      const data = await call(provider, env(keyNames[provider]), prompt);
+      if (!validate(data)) throw Object.assign(new Error('Formato JSON inesperado.'), {status: 502});
+      return {data, provider};
+    }
     catch (error) {
       const status = Number(error?.status) || 503;
       if (status === 429 || status === 402) quotaFailures++;

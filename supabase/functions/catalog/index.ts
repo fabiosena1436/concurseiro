@@ -1,6 +1,6 @@
 import {createClient} from 'npm:@supabase/supabase-js@2';
 import {createRemoteJWKSet, jwtVerify} from 'npm:jose@6';
-import {aiJsonWithFallback, configuredProviders} from '../_shared/ai.mjs';
+import {aiJson, aiJsonWithFallback, configuredProviders} from '../_shared/ai.mjs';
 import {attemptQuestion, canonical, clean, emptyTaxonomy, filterKeys, requestedKeys, taxonomyKeys, validPaper, validQuestion, visibleAttempt} from '../_shared/catalogCore.mjs';
 
 type Data = Record<string, any>;
@@ -213,8 +213,7 @@ async function handle(db: Client, action: string, input: Data, user: User): Prom
     if (rows.length !== ids.length || rows.some(q => q.status !== 'draft' || !Number.isInteger(q.data.correctAnswer) || !q.data.options?.[q.data.correctAnswer])) fail(400, 'As questões precisam estar em rascunho e ter gabarito confirmado.');
     const concise = rows.map(q => ({id: q.id, number: q.data.number, subject: q.data.subject, text: clean(q.data.text, 6000), options: q.data.options, correctAnswer: q.data.correctAnswer, contextText: clean(q.data.contextText, 3000)}));
     const prompt = `Você auxilia a revisão de provas. O gabarito informado já foi vinculado pelo administrador; não o altere. Redija justificativa objetiva em português para cada questão, explicando por que a alternativa indicada é correta e, quando possível, por que as demais não são. Use somente o enunciado, as alternativas e fatos que você consiga fundamentar com segurança. Não invente lei, artigo, data, fonte, citação ou cálculo. Se faltar contexto, houver ambiguidade, a alternativa parecer incorreta ou você não puder justificar com segurança, devolva explanation vazia e warning curto. JSON estrito: {"suggestions":[{"id":"...","explanation":"...","warning":"..."}]}. Questões: ${JSON.stringify(concise)}`;
-    const {data, provider} = await aiJsonWithFallback(prompt);
-    if (!Array.isArray(data?.suggestions)) fail(502, 'A IA não retornou justificativas válidas.');
+    const {data, provider} = await aiJsonWithFallback(prompt, aiJson, value => Array.isArray(value?.suggestions));
     const suggestions = ids.map((id: string) => {
       const item = data.suggestions.find((value: Data) => value?.id === id);
       const explanation = clean(item?.explanation, 8000);
