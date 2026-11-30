@@ -47,10 +47,15 @@ export function PaperReview({paperId, onOpenEditor, onChanged, onBack}: {paperId
     const saveSuggestions = async (batch: BankQuestion[]) => {
       const result = await suggestExplanations(paperId, batch.map(q => q.id));
       for (const suggestion of result.suggestions) {
-        if (!suggestion.explanation) {unresolvedCount++; continue;}
         const q = batch.find(item => item.id === suggestion.id);
         if (!q) continue;
-        const warnings = suggestion.warning ? [...new Set([...q.warnings, suggestion.warning])] : q.warnings;
+        if (!suggestion.explanation) {
+          unresolvedCount++;
+          const reason = `Análise da IA: ${suggestion.warning || 'Não foi possível justificar a resposta com segurança.'}`;
+          if (!q.warnings.includes(reason)) await saveQuestion({...q, warnings: [...q.warnings, reason], status: 'draft'});
+          continue;
+        }
+        const warnings = suggestion.warning ? [...new Set([...q.warnings.filter(warning => !warning.startsWith('Análise da IA: ')), suggestion.warning])] : q.warnings.filter(warning => !warning.startsWith('Análise da IA: '));
         await saveQuestion({...q, explanation: suggestion.explanation, warnings, status: 'draft'});
         prepared++;
       }
