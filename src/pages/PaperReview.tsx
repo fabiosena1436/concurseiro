@@ -259,8 +259,8 @@ export function PaperReview({paperId, onOpenEditor, onChanged, onBack}: {paperId
   const archive = () => {
     if (!editor || !window.confirm(`Arquivar ${labelFor(editor.original).toLocaleLowerCase('pt-BR')}? Ajustes ainda não salvos serão descartados.`)) return;
     void run(async () => {
-      await deleteQuestion(editor.original.id);
-      replaceQuestion({...editor.original, status: 'archived'});
+      await deleteQuestion(editor.original.id, editor.original.version);
+      replaceQuestion({...editor.original, status: 'archived', version: editor.original.version + 1});
       setEditor(null);
       setMessage('Questão arquivada.');
       onChanged();
@@ -405,6 +405,10 @@ export function PaperReview({paperId, onOpenEditor, onChanged, onBack}: {paperId
           </Stack>)}
           {edited.format === 'multiple' && edited.options.length < 5 && <Box><Button disabled={busy}
             onClick={() => updateQuestion({options: [...edited.options, '']})}>Adicionar alternativa</Button></Box>}
+          {edited.format === 'true_false' && (edited.options.length !== 2 || edited.options[0] !== 'Certo' || edited.options[1] !== 'Errado') &&
+            <Box><Button disabled={busy} onClick={() => updateQuestion({options: ['Certo', 'Errado'], correctAnswer: null})}>
+              Padronizar opções Certo e Errado
+            </Button></Box>}
           <TextField select label="Gabarito conferido na fonte" value={answerIndex(edited) ?? ''} disabled={busy}
             onChange={event => updateQuestion({correctAnswer: event.target.value === '' ? null : Number(event.target.value)})}>
             <MenuItem value="">Pendente</MenuItem>
