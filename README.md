@@ -1,86 +1,126 @@
-# Simulado Concurso IA
+# Concurseiro
 
-Aplicação React, TypeScript e Firebase para consultar provas anteriores em PDF, estudar questões revisadas, acompanhar treinos e criar simulados personalizados por IA. As questões geradas livremente por IA podem conter erros e não são questões oficiais de bancas.
+Aplicação web em português do Brasil para consultar provas anteriores de concursos, resolver questões revisadas e acompanhar a prática. O produto também gera exercícios e simulados autorais com IA. Questões do acervo têm uma prova de origem e passam por curadoria. Questões geradas têm origem identificada como IA e podem conter erros.
 
-O módulo **Concurseiro Inteligente** oferece Modo Aprendizado e Modo Prova em `/estudo-inteligente`. O acervo de provas, questões, PDFs e treinos usa Supabase Free; o login continua no Firebase. Consulte [a arquitetura, os dados e os limites da entrega](docs/concurseiro-inteligente.md).
+O frontend é uma SPA em React, TypeScript, Vite e Material UI. O Firebase fornece identidade, perfil, suporte e o simulador legado. O Supabase guarda o acervo atual, os PDFs, os treinos do acervo, o estudo inteligente e a fila de importação. O mesmo UID do Firebase identifica o candidato nos dois backends.
 
-## Acervo de provas e questões revisadas
+## Jornadas de estudo
 
-O painel `/admin/acervo` inclui **Fontes**, uma fila de metadados para análise. Cole até 100 linhas tabuladas por lote (título, ano, banca, órgão, cargo, URL HTTPS); URLs repetidas são reconhecidas. Selecionar uma fonte prepara um rascunho de prova, sem baixar nem publicar conteúdo automaticamente. Veja [a arquitetura e os critérios de expansão](docs/arquitetura-acervo.md).
+| Jornada | O que o candidato faz | Onde fica o resultado |
+| --- | --- | --- |
+| **Questões e provas do acervo** | Consulta metadados, PDFs, gabaritos disponíveis e questões publicadas sem login. No detalhe da questão pode revelar a correção. Com login, monta um treino de 1 a 50 questões e pode pedir até 20 dicas de IA por dia. | Edge `catalog` e Postgres `catalog_attempts`. O treino guarda uma cópia das questões usadas e é corrigido no servidor. O histórico fica em `/treinos`. |
+| **Concurseiro Inteligente** | Em `/estudo-inteligente/gerar`, informa concurso, disciplina e, opcionalmente, assunto e trecho do edital. Gera de 1 a 40 questões. O Modo Aprendizado corrige à medida que a pessoa responde. O Modo Prova tem a ação **Salvar resposta**, mostra a correção na entrega e tem prazo de seis minutos por questão registrado no servidor. | Edge `study` e Postgres `study_sessions`, `study_profiles`, `study_stats` e `study_usage`. A geração tem cota própria de três para contas sem desbloqueio. |
+| **Simulado autoral legado** | Em `/criar-simulado`, gera 10 questões por matéria ou edital. O cronômetro de 60 minutos e o progresso durante a resolução ficam no navegador. A entrega chama uma Cloud Function para calcular a nota. | Firebase Functions e Firestore `exams` e `results`. A cota de três gerações para contas sem desbloqueio é a do legado. O histórico fica em `/dashboard`. |
 
-Na primeira aba **Importar PDF com IA**, o administrador escolhe um PDF com texto selecionável, confere nome e ano e recebe rascunhos privados de questões. O navegador extrai o texto localmente e o divide em blocos de até 10 mil caracteres; a API salva cada bloco. PDFs digitalizados sem camada de texto precisam de OCR antes da importação. A aba **Questões** também aceita texto colado para continuar uma importação interrompida; blocos idênticos reutilizam os rascunhos já gravados. Na página de uma questão publicada, usuários autenticados podem pedir até 20 dicas de IA por dia.
+O acervo é a entrada pública principal. As listagens públicas são paginadas em lotes de 20. Os filtros oferecidos dependem da página. A API de provas aceita busca limitada por termo do título, mas a tela atual de `/provas` oferece seleção por facetas. O estudo inteligente tem restrição para conteúdo jurídico na geração. Consulte os limites no código antes de prometer suporte a uma disciplina ou formato. [Filtros](supabase/functions/_shared/catalogCore.mjs) · [Lista de provas](src/pages/PaperBrowser.tsx) · [Geração de estudo](supabase/functions/study/index.ts)
 
-O bot do Telegram e a pesquisa automática usam uma Edge Function no Supabase Free. O bot recebeu e registrou um link enviado pelo administrador. A busca diária das 08:00 está ativa com cinco temas indicados pelo administrador; a execução de teste encontrou dez links para revisão. A busca manual também está disponível. Veja [as APIs escolhidas, cadastros e limites](docs/ativacao-descoberta.md).
+## Mapa de rotas
 
-A reformulação acrescenta `/provas`, `/questoes`, `/treinos` e `/admin/acervo`. O catálogo de metadados, PDFs publicados e questões revisadas é público. O treino e seu histórico exigem login. Os simulados gerados livremente por IA permanecem separados do banco revisado.
+O roteador define o componente ativo e as guardas de navegação. Parta dele para localizar a tela, pois existem implementações antigas e componentes de detalhe com nomes semelhantes aos das listagens. [Roteador](src/routes/index.tsx)
 
-No painel do acervo, o administrador cadastra uma prova com ano, banca, concurso, órgão, tipo, cargo, escolaridade, matérias, origem e PDF. A publicação exige confirmação do direito de disponibilizar o arquivo. O servidor verifica a assinatura `%PDF-`, o tipo e o limite de 20 MB. É possível associar um PDF de gabarito, editar metadados, ocultar ou excluir uma prova depois de arquivar suas questões vinculadas. Tentativas antigas continuam disponíveis mesmo após essa exclusão, mas o link para a prova de origem deixa de funcionar.
+| Acesso | Rotas | Componentes ativos |
+| --- | --- | --- |
+| Público | `/`, `/about` | [Home](src/pages/Home.tsx) e [About](src/pages/About.tsx) |
+| Público | `/provas`, `/provas/:id` | [PaperBrowser](src/pages/PaperBrowser.tsx) para a lista e [PaperDetails](src/pages/PaperCatalog.tsx) para o detalhe |
+| Público | `/questoes`, `/questoes/:id` | [QuestionBrowser](src/pages/QuestionBrowser.tsx) para a lista e [BankQuestionDetails](src/pages/QuestionCatalog.tsx) para o detalhe |
+| Público | `/login`, `/signup` | [Login](src/pages/Login.tsx) e [Signup](src/pages/Signup.tsx) |
+| Com login | `/treinos`, `/treinos/:id` | [BankHistory e BankTraining](src/pages/QuestionCatalog.tsx) |
+| Com login | `/estudo-inteligente`, `/estudo-inteligente/gerar`, `/estudo-inteligente/sessao/:id` | [StudyHub](src/pages/StudyHub.tsx) para a entrada e [IntelligentStudy](src/pages/IntelligentStudy.tsx) para geração e sessão |
+| Com login | `/criar-simulado`, `/simulado/:id`, `/resultados/:id` | [ExamCreator](src/pages/ExamCreator.tsx), [Exam](src/pages/Exam.tsx) e [Results](src/pages/Results.tsx) |
+| Com login | `/dashboard`, `/suporte` | [Dashboard](src/pages/Dashboard.tsx) e [Support](src/pages/Support.tsx) |
+| Administrador | `/admin`, `/admin/acervo` | [AdminDashboard](src/pages/AdminDashboard.tsx) para usuários, suporte e provedor do legado. [AdminCatalog](src/pages/AdminCatalog.tsx) para provas, questões, taxonomia, fontes e importação. |
 
-O administrador pode colar texto de questões e solicitar a organização pela IA configurada. A IA cria rascunhos persistentes, sem gabarito definido, e sugere metadados explícitos do PDF. O administrador compara texto original e transcrição, revisa alternativas, matéria, assunto, explicação e avisos, confirma a resposta e publica. Versões anteriores ficam em `catalog_revisions`. Questões arquivadas deixam de aparecer no banco. Treinos concluídos mantêm uma cópia do conteúdo e do gabarito usados na tentativa.
+## Arquitetura e contratos
 
-A aba **Taxonomia** permite definir grafias preferidas para bancas, concursos, órgãos, tipos, cargos, escolaridades, matérias e assuntos. Novos cadastros reutilizam a grafia cadastrada quando há correspondência sem distinção de maiúsculas. Provas com os mesmos campos identificadores e questões publicadas com o mesmo número ou enunciado na mesma prova são recusadas.
+| Área | Ponto de entrada | Fonte dos dados |
+| --- | --- | --- |
+| Aplicação web | [main.tsx](src/main.tsx), [App.tsx](src/App.tsx), [rotas](src/routes/index.tsx) e [navegação](src/components/layout/Header.tsx) | Tipos de interface em [src/types](src/types). O Vite gera `dist/` e a Vercel encaminha URLs da SPA para `index.html`. [Configuração Vercel](vercel.json) |
+| Identidade, perfil e suporte | [Firebase SDK](src/services/firebase.ts), [useAuth](src/hooks/useAuth.ts) e [firestoreService](src/services/firestoreService.ts) | Firebase Auth e Firestore `users` e `messages`. Regras de perfil, suporte, resultados e exames em [firestore.rules](firestore.rules). |
+| Simulado e operação legados | [aiService](src/services/aiService.ts), [aiAdminService](src/services/aiAdminService.ts), [adminService](src/services/adminService.ts) e [Firebase Functions](functions/src/index.ts) | Firestore `exams`, `results`, `users` e `systemSettings/ai`. O provedor ativo e o limite de geração do legado são tratados nesse backend. |
+| Acervo e treino revisado | [catalogService](src/services/catalogService.ts), [tipos](src/types/catalog.ts), [Edge catalog](supabase/functions/catalog/index.ts) e [regras do catálogo](supabase/functions/_shared/catalogCore.mjs) | Postgres `catalog_*`, com o bucket privado `catalog-pdfs` para provas e gabaritos. A publicação gera revisão de questão. A entrega do treino usa a RPC `save_catalog_attempt`. [Migração](supabase/migrations/20261128000001_catalog.sql) |
+| Estudo inteligente | [studyService](src/services/studyService.ts), [tipos](src/types/study.ts), [Edge study](supabase/functions/study/index.ts) e [regras de estudo](supabase/functions/_shared/studyCore.mjs) | Postgres `study_*`. Usa o UID do Firebase e consulta `users.isUnlocked` para aplicar a cota. As RPCs SQL tratam resposta, marcação e entrega. [Migração](supabase/migrations/20261128000000_study.sql) |
+| Fontes, Telegram e ingestão | [SourceDiscovery](src/pages/SourceDiscovery.tsx), [AutonomousIngest](src/pages/AutonomousIngest.tsx), [Edge discovery](supabase/functions/discovery/index.ts) e [Edge ingest](supabase/functions/ingest/index.ts) | Postgres `source_candidates`, `telegram_inbox`, `discovery_*` e `ingest_*`. A ingestão também grava rascunhos no catálogo e PDFs no bucket privado. [Migrações](supabase/migrations) |
 
-Os filtros combináveis são exatos, sem distinção de maiúsculas. A busca por título da prova aceita uma palavra entre as oito primeiras do título, também sem acentos. As consultas públicas são paginadas em lotes de 20, e os treinos aceitam de 1 a 50 questões. O primeiro corte não inclui mídia própria por questão: material com imagem, tabela ou fórmula incompleta deve permanecer em rascunho com aviso até que possa ser transcrito corretamente. O limite de PDFs e de questões por treino pode ser alterado no código após validação com acervo real.
+As quatro Edge Functions recebem chamadas da SPA em JSON por `POST`, com `{"data":{"action":"…"}}` no corpo e o token Firebase em `Authorization: Bearer …` quando a ação exige autenticação. O sucesso usa `{"data":…}` e o erro usa `{"error":{"message":"…"}}`. Há contratos próprios para leitura de PDF, webhook e Cron. O `verify_jwt` do gateway está desativado porque a verificação pertinente acontece nos handlers. [Clientes Edge](src/services/catalogService.ts) · [Configuração Supabase](supabase/config.toml)
 
-O novo catálogo usa as migrações SQL e a Edge Function `catalog` do Supabase. Os PDFs ficam em bucket privado; a função libera um link temporário apenas para provas publicadas ou para o administrador. A chave `GEMINI_API_KEY` fica somente nos segredos do servidor. Teste com uma prova real e questões de múltipla escolha e certo ou errado. A revisão dos direitos de disponibilização de cada PDF continua sendo responsabilidade do administrador. As coleções antigas do Firestore não são removidas.
+As guardas React orientam a navegação. A autorização vem dos handlers, das regras Firestore e dos privilégios no Postgres. A claim `admin: true` protege o acervo e o painel. Algumas operações Firebase também têm verificação de `ADMIN_EMAILS`. `grantAdminAccess` concede a claim a endereços autorizados e o token precisa ser renovado para refletir a alteração. A geração reserva `generationCount` no servidor e a alteração de `isUnlocked` é administrativa. [Regras](firestore.rules) · [Concessão e operações Firebase](functions/src/index.ts)
 
-## Fluxo
+Há exportações Firebase antigas de catálogo, PDFs, Telegram e descoberta. Para localizar a integração usada hoje pelo navegador, confirme a URL e o serviço importado pela rota. [Exportações Firebase](functions/src/index.ts) · [Cliente do acervo atual](src/services/catalogService.ts)
 
-1. Crie uma conta e escolha um simulado por matéria ou pelo conteúdo de um edital.
-2. Gere 10 questões. Cada conta pode gerar até três simulados gratuitamente; o desbloqueio é administrado pelo suporte.
-3. Responda em até 60 minutos. O progresso é salvo neste navegador e recuperado após recarregar a página.
-4. Entregue o simulado para receber a correção e acompanhar o histórico no painel.
+## Curadoria e publicação
+
+1. **Receber a fonte.** A aba Fontes aceita até 100 registros tabulados por lote, busca via Tavily e consulta a caixa de entrada do bot. A caixa lista mensagens recebidas pelo bot e seus metadados. A ingestão automática tenta buscar PDFs elegíveis e gera rascunhos que ficam na fila de revisão. [Painel de fontes](src/pages/SourceDiscovery.tsx) · [Descoberta](supabase/functions/discovery/index.ts)
+2. **Importar o conteúdo.** A aba Importar PDF com IA extrai texto no navegador. A extração manual aceita PDF de até 20 MB e 250 páginas com camada de texto. Para um documento digitalizado, reconheça o texto por OCR em um fluxo apropriado e cole o resultado na aba Questões. O importador manual reaproveita rascunhos de blocos de texto já registrados. [Extração PDF](src/services/pdfText.ts) · [Separação de blocos](src/services/paperText.ts) · [Importação](supabase/functions/catalog/index.ts)
+3. **Revisar prova e questões.** Confira a origem, o texto base, o enunciado, as alternativas, o gabarito final, a classificação e a justificativa. A IA auxilia na transcrição e na formulação de justificativas. A decisão editorial é do administrador. Material com imagem, fórmula ou tabela incompleta fica em revisão. [Revisão por prova](src/pages/PaperReview.tsx) · [Gabaritos de referência](src/services/verifiedAnswerKeys.ts)
+4. **Publicar.** A prova exige metadados, PDF válido e confirmação do direito de disponibilizar o arquivo. A questão exige prova publicada, resposta confirmada, classificação, justificativa e ausência de avisos pendentes. Os PDFs são acessados pela API, que autoriza a leitura e fornece URL temporária. [Validação e PDF](supabase/functions/catalog/index.ts)
+
+A taxonomia padroniza grafias de bancas, concursos, órgãos, tipos, cargos, escolaridade, matérias e assuntos. A busca automática está declarada no SQL para 11:00 UTC, 08:00 em São Paulo. A ingestão tem agendamento declarado a cada 15 minutos. São as configurações versionadas. Para saber se os jobs e webhooks estão ativos, verifique o ambiente correspondente. [Cron de descoberta](supabase/migrations/20261128000003_discovery_cron.sql) · [Cron de ingestão](supabase/migrations/20261128000007_autonomous_ingest.sql)
 
 ## Desenvolvimento local
 
-Requer Node.js 22 ou superior. Para testar regras no emulador do Firebase CLI 15, use também Java 21 ou superior.
+Use **Node.js 22.13 ou superior na linha 22** para acompanhar o runtime das Cloud Functions e os requisitos do Vite e do PDF.js nos locks. O frontend e as Cloud Functions têm dependências separadas. [Lock do frontend](package-lock.json) · [Lock das Functions](functions/package-lock.json) · [Runtime Firebase](firebase.json)
 
 ```bash
 npm ci
 npm --prefix functions ci
 ```
 
-Copie `.env.example` para `.env` e preencha os valores públicos de configuração do projeto Firebase. As chaves de IA ficam somente no ambiente das Cloud Functions; nunca use uma variável `VITE_` para elas.
+Crie `.env` na raiz a partir de [`.env.example`](.env.example). Preencha a configuração pública do app Firebase de teste. Para as Edge Functions, informe explicitamente as quatro URLs do ambiente ou dos mocks.
+
+| Variáveis de frontend | Uso |
+| --- | --- |
+| `VITE_API_KEY`, `VITE_AUTH_DOMAIN`, `VITE_PROJECT_ID`, `VITE_STORAGE_BUCKET`, `VITE_MESSAGING_SENDER_ID`, `VITE_APP_ID` | O SDK Firebase exige as seis para inicializar a aplicação. [Inicialização](src/services/firebase.ts) |
+| `VITE_CATALOG_ENDPOINT`, `VITE_STUDY_ENDPOINT`, `VITE_DISCOVERY_ENDPOINT`, `VITE_INGEST_ENDPOINT` | URLs completas das quatro Edge Functions. Inclua `VITE_INGEST_ENDPOINT` manualmente, pois ela é lida pelo cliente e está ausente do arquivo de exemplo. [Catálogo, descoberta e ingestão](src/services/catalogService.ts) · [Estudo](src/services/studyService.ts) |
 
 ```bash
 npm run dev
 ```
 
+Abra a URL impressa pelo Vite. Esse comando inicia a SPA. Os exemplos e valores de reserva das Edge Functions apontam para o projeto hospedado. Algumas chamadas Firebase e a audiência dos tokens nas Edge Functions também estão fixadas no código. Antes de clicar em gerar, salvar, importar ou publicar, confirme o destino efetivo de cada chamada. Use mocks para os fluxos de interface ou prepare um ambiente de integração dedicado com a configuração de autenticação correspondente. [Autenticação do frontend](src/hooks/useAuth.ts) · [Chamadas Firebase](src/services/aiService.ts) · [Validação de identidade na Edge](supabase/functions/catalog/index.ts)
+
+Para testar regras Firebase, use o Firebase Emulator Suite e Java 21 na configuração local. Para servir Edge Functions localmente, use a Supabase CLI e um runtime Docker compatível. Confira projeto, audiência, Storage e segredos antes de rodar o fluxo completo. As migrações Cron contêm destinos fixos e precisam ser revisadas antes de aplicação em outro ambiente. [Emulador Firestore](https://firebase.google.com/docs/emulator-suite/connect_firestore) · [Ambiente de Edge Functions](https://supabase.com/docs/guides/functions/development-environment)
+
+### Configuração no servidor
+
+| Serviço | Variáveis |
+| --- | --- |
+| Firebase Functions | `GEMINI_API_KEY`, `GEMINI_MODEL`, `GROQ_API_KEY`, `OPENROUTER_API_KEY` e `ADMIN_EMAILS`. Para configuração local por projeto, o arquivo `functions/.env.<id-do-projeto>` é ignorado pelo Git. [Parâmetros](functions/src/index.ts) |
+| IA nas Edge Functions | `GEMINI_API_KEY`, `GEMINI_MODEL`, `GROQ_API_KEY`, `OPENROUTER_API_KEY` e a preferência opcional `STUDY_AI_PROVIDER`. As operações com fallback tentam provedores configurados, na ordem padrão Gemini, Groq e OpenRouter. [Integração](supabase/functions/_shared/ai.mjs) |
+| Supabase | `SUPABASE_URL` e credencial de serviço do runtime. `discovery` lê `SUPABASE_SERVICE_ROLE_KEY`. `catalog`, `study` e `ingest` também reconhecem a chave padrão em `SUPABASE_SECRET_KEYS`. [Configuração](supabase/config.toml) |
+| Descoberta e automação | `TAVILY_API_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `TELEGRAM_ALLOWED_USER_IDS`, `TELEGRAM_ALLOWED_CHAT_IDS` e `DISCOVERY_CRON_KEY`. Os agendamentos usam o segredo correspondente no Supabase Vault. [Integração](supabase/functions/discovery/index.ts) · [Agendamento](supabase/migrations/20261128000003_discovery_cron.sql) |
+
+Mantenha credenciais de serviço, tokens de bot e chaves de IA no backend. O Vite incorpora variáveis `VITE_` no código distribuído ao navegador. O provedor do simulador legado é selecionado no painel Firebase do produto. A preferência e o fallback das Edge Functions são configurados separadamente. Planos, custos e disponibilidade dos modelos dependem das contas e devem ser verificados no ambiente de operação. [Instruções de configuração segura](USER_INSTRUCTIONS.md)
+
 ## Verificação
 
+Execute os comandos a partir da raiz. Para validar a tipagem do aplicativo, use a configuração explícita de `src`.
+
 ```bash
-npm run type-check
+npx --no-install tsc --noEmit -p tsconfig.app.json
+npx --no-install tsc --noEmit -p tsconfig.node.json
 npm run lint
 npm run build
-npm --prefix functions run build
+npm --prefix functions test
 ```
 
-As regras de acesso estão em `firestore.rules` e o índice composto do histórico em `firestore.indexes.json`. Teste as regras com o emulador antes de publicar. O frontend depende das funções `generateQuestions`, `manageAiProvider`, `submitExamResult`, `grantAdminAccess` e `deleteUserByAdmin`; alterações no frontend e nas funções devem ser implantadas juntas.
+O script `npm run type-check` executa `tsc --noEmit` com a configuração raiz, que declara referências e `files: []`. Na revisão auditada em 01/12/2026, a checagem explícita registrou `TS2322` em `src/pages/Exam.tsx:146` no contrato de resposta em branco. O build, o lint, os 25 testes Node e as três suítes SQL passaram no escopo descrito na auditoria. O lint atual cobre o frontend e a configuração do Vite. O teste de Functions já inclui a compilação do backend Firebase. [Resultados e limites](docs/auditoria-projeto.md#verificações-na-revisão) · [Configuração TypeScript](tsconfig.json) · [Referências de projeto no TypeScript](https://www.typescriptlang.org/docs/handbook/project-references.html)
 
-## IAs gratuitas e troca automática no novo módulo
+As suítes de banco estão em [supabase/tests](supabase/tests). Execute-as após instalar o esquema em um banco descartável. Mudanças em Edge Functions também pedem checagem no runtime Deno e teste HTTP com a autenticação adequada. Para validar uma mudança de produto, percorra a rota inteira com o perfil correspondente e dados sintéticos. Inclua erro de rede, ausência de dados e repetição de envios quando a mudança tocar gravação.
 
-O novo acervo e o estudo inteligente tentam Gemini, Groq e OpenRouter Free nessa ordem entre as chaves cadastradas no Supabase. Se uma IA atingir a cota ou falhar, a mesma solicitação tenta a próxima chave configurada. O painel de importação mostra quais provedores estão disponíveis. As três chaves foram cadastradas no Supabase. O painel antigo **Admin → IA** e a geração antiga de simulados ainda usam a Function Firebase já publicada, com troca manual.
+## Antes de alterar o projeto com uma IA
 
-Crie as chaves sem cadastrar cartão:
+1. **Identifique o fluxo e a rota ativa.** Confira qual dos três modos de estudo a solicitação menciona. Se houver nomes de arquivos semelhantes, siga o import do roteador.
+2. **Siga o contrato até os dados.** Leia a tela, o serviço em `src/services`, o tipo em `src/types`, o handler e a regra ou migração que grava o estado. Nas alterações de catálogo, confira também a curadoria e a exibição pública.
+3. **Confira o estado conhecido.** Consulte a auditoria para distinguir comportamento atual, falhas registradas e propostas. Preserve contratos, acesso e histórico ao corrigir uma parte do fluxo.
+4. **Valide no ambiente correspondente.** Use dados fictícios, informe o que foi checado e registre o que depende de homologação. Alinhe qualquer migração ou implantação de produção com o responsável pelo projeto.
 
-1. **Groq:** acesse [Groq Console](https://console.groq.com/), crie uma conta gratuita, abra [API Keys](https://console.groq.com/keys), clique em **Create API Key** e copie a chave. Permaneça no plano **Free**. Groq é diferente de Grok, da xAI.
-2. **OpenRouter:** crie uma conta em [OpenRouter](https://openrouter.ai/), abra [Keys](https://openrouter.ai/settings/keys), crie uma chave e use somente a opção **OpenRouter Free** do painel. O código usa `openrouter/free`, que escolhe modelos gratuitos; a conta sem créditos tem cota diária menor que a do Groq.
-3. **Gemini:** abra [Google AI Studio](https://aistudio.google.com/apikey), crie uma chave em um projeto elegível ao nível gratuito e mantenha esse projeto no nível gratuito. A chave atual do projeto pode continuar sendo usada, caso já esteja configurada.
+### Modelo de pedido
 
-No projeto Firebase `simulado-concurso-ia`, crie ou edite o arquivo ignorado `functions/.env.simulado-concurso-ia`:
+> Leia o README e siga a rota ativa de **[página ou fluxo]** até o serviço e o backend. Quero **[comportamento esperado]**. Antes de editar, confirme de onde vêm os dados e quais contratos e históricos precisam ser preservados. Ao terminar, mostre os arquivos alterados, os testes executados e as pendências de validação.
 
-```dotenv
-GEMINI_API_KEY="sua_chave_gemini_existente"
-GEMINI_MODEL="gemini-3.5-flash-lite"
-GROQ_API_KEY="disabled"
-OPENROUTER_API_KEY="disabled"
-ADMIN_EMAILS="seu_email_administrativo"
-```
+## Documentação complementar
 
-Para o novo acervo e estudo inteligente, as três chaves estão em [Supabase → Edge Function Secrets](https://supabase.com/dashboard/project/vgykwicsfguwlxztmiqp/settings/functions). Não compartilhe chaves nem as coloque no Git ou no navegador. O arquivo Firebase acima é local: editá-lo não muda as Functions Firebase já publicadas. A troca automática é do novo backend Supabase.
-
-## Administração
-
-O acesso administrativo usa a custom claim `admin: true` do Firebase Authentication. Configure `ADMIN_EMAILS` como parâmetro de ambiente das Functions com os endereços autorizados. A função `grantAdminAccess` exige o ID token de um endereço dessa lista e só concede acesso a outro endereço listado. Após receber a claim, o administrador precisa renovar o ID token (por exemplo, entrando novamente).
-
-Não altere `isUnlocked` ou `generationCount` pelo cliente. O primeiro campo é modificado por administradores; o segundo é reservado de forma transacional pela função de geração. As regras permitem ao usuário editar apenas os campos de perfil.
+- [Auditoria técnica e de produto](docs/auditoria-projeto.md) com prioridades, decisões e critérios de aceite.
+- [Auditoria do frontend](docs/auditoria-frontend.md) com o inventário das rotas, interações e problemas de experiência.
+- [Auditoria do backend](docs/auditoria-backend.md) com as ações das APIs, persistência, permissões e integrações.
+- [Concurseiro Inteligente](docs/concurseiro-inteligente.md), [arquitetura do acervo](docs/arquitetura-acervo.md) e [ativação da descoberta](docs/ativacao-descoberta.md) registram decisões e ativações anteriores. Para mudanças, valide a situação atual pela rota, pelos handlers, pelas migrações e pelo ambiente envolvido.
