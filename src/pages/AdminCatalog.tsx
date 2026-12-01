@@ -1,4 +1,4 @@
-import {useEffect, useState} from 'react';
+import {useCallback, useEffect, useState} from 'react';
 import {Alert, Box, Button, Card, CardContent, Checkbox, Container, FormControlLabel, MenuItem, Stack, Tab, Tabs, TextField, Typography} from '@mui/material';
 import {adminStats, deletePaper, deleteQuestion, downloadPaperPdf, getAiProviderStatus, getTaxonomy, importDrafts, listPapers, listQuestions, savePaper, saveQuestion, saveTaxonomy, uploadPdf} from '../services/catalogService';
 import type {PaperSuggestion} from '../services/catalogService';
@@ -20,22 +20,19 @@ function applyPaperSuggestion(paper: Paper, proposal: PaperSuggestion | null | u
   return {...paper, banca: userBanca || suggested(proposal.banca, paper.banca), concurso: suggested(proposal.concurso, paper.concurso), orgao: suggested(proposal.orgao, paper.orgao), tipo: suggested(proposal.tipo, paper.tipo), cargo: suggested(proposal.cargo, paper.cargo), escolaridade: suggested(proposal.escolaridade, paper.escolaridade), materias: materias.length ? materias : paper.materias};
 }
 
-function AdminCatalogIntro({onTab, stats}: {onTab: (tab: number) => void; stats: Awaited<ReturnType<typeof adminStats>> | null}) {
-  const steps = [
-    {title: 'Encontrar fontes', detail: 'Buscas e mensagens recebidas pelo bot ficam na fila de revisão.', tab: 4, action: 'Abrir fontes'},
-    {title: 'Importar a prova', detail: 'O PDF vira rascunho privado. A IA ajuda a organizar as questões.', tab: 0, action: 'Importar PDF'},
-    {title: 'Conferir e publicar', detail: 'Revise uma prova inteira, ajuste exceções e publique as questões prontas.', tab: 5, action: 'Revisar provas'},
-  ];
-  return <Box sx={{mb: 3}}><Typography variant="overline" sx={{color: 'primary.main', fontWeight: 800, letterSpacing: '.1em'}}>ÁREA DO ADMINISTRADOR</Typography><Typography variant="h4" component="h1" sx={{mt: .5, mb: 1}}>Central do acervo</Typography><Typography color="text.secondary" sx={{maxWidth: 800, mb: 2}}>Controle o caminho de cada prova, da descoberta à publicação. Apenas administradores podem cadastrar ou alterar conteúdos.</Typography>{stats && <Stack direction="row" flexWrap="wrap" gap={1} sx={{mb: 3}}><Alert severity="info" icon={false}>{stats.paperDrafts} provas em rascunho · {stats.papersPublished} publicadas</Alert><Alert severity="info" icon={false}>{stats.questionDrafts} questões em rascunho · {stats.questionsPublished} publicadas</Alert></Stack>}<Stack direction={{xs: 'column', md: 'row'}} gap={2}>{steps.map(step => <Card key={step.title} variant="outlined" sx={{flex: 1, borderColor: 'divider'}}><CardContent><Typography variant="h6" fontWeight={800}>{step.title}</Typography><Typography color="text.secondary" sx={{minHeight: 68, mt: 1}}>{step.detail}</Typography><Button onClick={() => onTab(step.tab)} sx={{px: 0}}>{step.action}</Button></CardContent></Card>)}</Stack></Box>;
-}
+const parseList = (value: string, delimiter: string) => [...new Set(value.split(delimiter).map(item => item.trim()).filter(Boolean))];
+const messageOf = (error: unknown) => error instanceof Error ? error.message : String(error);
 
 export function AdminCatalog() {
-  const [tab, setTab] = useState(0);
+  const [tab, setTab] = useState(5);
   const [reviewPaperId, setReviewPaperId] = useState<string | null>(null);
+  const [readingCatalog, setReadingCatalog] = useState(true);
   const [papers, setPapers] = useState<Paper[]>([]);
   const [questions, setQuestions] = useState<BankQuestion[]>([]);
-  const [paper, setPaper] = useState<Paper>(newPaper);
-  const [question, setQuestion] = useState<BankQuestion>(newQuestion);
+  const [paper, setPaperState] = useState<Paper>(newPaper);
+  const [question, setQuestionState] = useState<BankQuestion>(newQuestion);
+  const [paperSubjects, setPaperSubjects] = useState<string | null>(null);
+  const [questionWarnings, setQuestionWarnings] = useState<string | null>(null);
   const [pdf, setPdf] = useState<File | null>(null);
   const [answerFile, setAnswerFile] = useState<File | null>(null);
   const [raw, setRaw] = useState('');
@@ -53,15 +50,57 @@ export function AdminCatalog() {
   const [manualEditorOpen, setManualEditorOpen] = useState(false);
   const [stats, setStats] = useState<Awaited<ReturnType<typeof adminStats>> | null>(null);
   const [taxonomy, setTaxonomy] = useState<Taxonomy>(emptyTaxonomy);
+  const [taxonomyInput, setTaxonomyInput] = useState<Partial<Record<keyof Taxonomy, string>>>({});
   const [cursors, setCursors] = useState<{paperDraft: string | null; paperPublished: string | null; questionDraft: string | null; questionPublished: string | null; questionArchived: string | null}>({paperDraft: null, paperPublished: null, questionDraft: null, questionPublished: null, questionArchived: null});
-  const refresh = async () => {const [draftP, publishedP, draftQ, publishedQ, archivedQ, nextStats] = await Promise.all([listPapers({}, undefined, 'draft'), listPapers(), listQuestions({}, undefined, 'draft'), listQuestions(), listQuestions({}, undefined, 'archived'), adminStats()]); setPapers([...draftP.items, ...publishedP.items]); setQuestions([...draftQ.items, ...publishedQ.items, ...archivedQ.items]); setStats(nextStats); setCursors({paperDraft: draftP.nextCursor, paperPublished: publishedP.nextCursor, questionDraft: draftQ.nextCursor, questionPublished: publishedQ.nextCursor, questionArchived: archivedQ.nextCursor});};
+  const refresh = useCallback(async () => {
+    const results = await Promise.allSettled([
+      Promise.all([listPapers({}, undefined, 'draft'), listPapers()]).then(([draft, published]) => {
+        setPapers([...draft.items, ...published.items]);
+        setCursors(current => ({...current, paperDraft: draft.nextCursor, paperPublished: published.nextCursor}));
+      }),
+      Promise.all([listQuestions({}, undefined, 'draft'), listQuestions(), listQuestions({}, undefined, 'archived')]).then(([draft, published, archived]) => {
+        setQuestions([...draft.items, ...published.items, ...archived.items]);
+        setCursors(current => ({...current, questionDraft: draft.nextCursor, questionPublished: published.nextCursor, questionArchived: archived.nextCursor}));
+      }),
+      adminStats().then(setStats),
+    ]);
+    setReadingCatalog(false);
+    const failed = results.find(result => result.status === 'rejected');
+    if (failed) setError(`Não foi possível atualizar todos os dados do acervo. ${messageOf(failed.reason)}`);
+  }, []);
   const loadMore = async (kind: 'paper' | 'question', status: 'draft' | 'published' | 'archived') => {const key = kind === 'paper' ? (status === 'draft' ? 'paperDraft' : 'paperPublished') : (status === 'draft' ? 'questionDraft' : status === 'archived' ? 'questionArchived' : 'questionPublished'); const cursor = cursors[key]; if (!cursor) return; setBusy(true); try {if (kind === 'paper') {const page = await listPapers({}, cursor, status === 'draft' ? 'draft' : undefined); setPapers(prev => [...prev, ...page.items]); setCursors(prev => ({...prev, [key]: page.nextCursor}));} else {const page = await listQuestions({}, cursor, status === 'published' ? undefined : status); setQuestions(prev => [...prev, ...page.items]); setCursors(prev => ({...prev, [key]: page.nextCursor}));}} catch(e) {setError(String(e));} finally {setBusy(false);}};
-  useEffect(() => {void refresh().catch(e => setError(String(e))); void getTaxonomy().then(setTaxonomy).catch(e => setError(String(e))); void getAiProviderStatus().then(result => setAiProviders(result.configured)).catch(e => setError(String(e)));}, []);
+  useEffect(() => {void refresh(); void getTaxonomy().then(setTaxonomy).catch(e => setError(messageOf(e))); void getAiProviderStatus().then(result => setAiProviders(result.configured)).catch(e => setError(messageOf(e)));}, [refresh]);
   const run = async (job: () => Promise<void>) => {setBusy(true); setError(''); setMessage(''); try {await job(); await refresh();} catch(e) {setError(e instanceof Error ? e.message : 'Operação falhou.');} finally {setBusy(false);}};
-  const updatePaper = (key: keyof Paper, value: unknown) => setPaper({...paper, [key]: value});
-  const updateQuestion = (key: keyof BankQuestion, value: unknown) => setQuestion({...question, [key]: value});
-  const saveCurrentPaper = (status: 'draft' | 'published') => run(async () => {if (status === 'published' && [paper.banca, paper.concurso, paper.orgao, paper.tipo, paper.cargo, paper.escolaridade, ...paper.materias].some(value => value.trim().toLocaleLowerCase('pt-BR') === 'a confirmar')) throw new Error('Confirme os campos marcados como “A confirmar” antes de publicar.'); let next = {...paper, status}; if (pdf) next = {...next, pdfPath: await uploadPdf(paper.id, pdf, 'exam')}; if (answerFile) next = {...next, answerKeyPath: await uploadPdf(paper.id, answerFile, 'answer')}; await savePaper(next); setPaper(next); setPdf(null); setAnswerFile(null); setMessage('Prova salva.');});
-  const saveCurrentQuestion = (status: 'draft' | 'published') => run(async () => {const next = {...question, status}; const saved = await saveQuestion(next); setQuestion({...next, id: saved.id, version: saved.version}); setMessage(status === 'published' ? 'Questão publicada.' : 'Rascunho salvo.');});
+  const setPaper = (next: Paper) => {setPaperState(next); setPaperSubjects(null);};
+  const setQuestion = (next: BankQuestion) => {setQuestionState(next); setQuestionWarnings(null);};
+  const updatePaper = (key: keyof Paper, value: unknown) => setPaperState(current => ({...current, [key]: value}));
+  const updateQuestion = (key: keyof BankQuestion, value: unknown) => setQuestionState(current => ({...current, [key]: value}));
+  const openReview = (id: string) => {setReviewPaperId(id); setTab(5);};
+  const editPaper = (next: Paper) => {setPaper(next); setPdf(null); setAnswerFile(null); setTab(1);};
+  const saveCurrentPaper = (status: Paper['status']) => run(async () => {
+    const materias = paperSubjects === null ? paper.materias : parseList(paperSubjects, ',');
+    if (!paper.title.trim() || !Number.isInteger(paper.year) || paper.year < 1900 || paper.year > new Date().getFullYear() + 1) throw new Error('Preencha o título e um ano válido para salvar.');
+    if (!materias.length || materias.length > 5) throw new Error('Informe de uma a cinco matérias separadas por vírgula.');
+    if (!paper.pdfPath && !pdf) throw new Error('Selecione o PDF da prova.');
+    if (status === 'published' && (!paper.rightsConfirmed || [paper.banca, paper.concurso, paper.orgao, paper.tipo, paper.cargo, paper.escolaridade, ...materias].some(value => !value.trim() || /^a (confirmar|identificar)$/i.test(value.trim())))) {
+      throw new Error('Confira os metadados e confirme o direito de disponibilizar os arquivos antes de publicar.');
+    }
+    let next = {...paper, materias, status};
+    if (pdf) next = {...next, pdfPath: await uploadPdf(paper.id, pdf, 'exam')};
+    if (answerFile) next = {...next, answerKeyPath: await uploadPdf(paper.id, answerFile, 'answer')};
+    const saved = await savePaper(next);
+    setPaper({...next, updatedAt: saved.updatedAt ?? next.updatedAt});
+    setPdf(null);
+    setAnswerFile(null);
+    setMessage(status === 'published' ? 'Prova publicada salva.' : 'Rascunho da prova salvo.');
+  });
+  const saveCurrentQuestion = (status: BankQuestion['status']) => run(async () => {
+    const warnings = questionWarnings === null ? question.warnings : parseList(questionWarnings, '\n');
+    const next = {...question, warnings, status};
+    const saved = await saveQuestion(next);
+    setQuestion({...next, id: saved.id, version: saved.version});
+    setMessage(status === 'published' ? 'Questão publicada salva.' : 'Alterações da questão salvas.');
+  });
   const importText = () => run(async () => {
     const chunks = splitPaperText(raw);
     const collected: BankQuestion[] = [];

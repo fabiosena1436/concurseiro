@@ -54,6 +54,8 @@ export const studyHint = (questionId: string, message: string) => catalogCall<{h
 export const savePaper = (paper: Paper) => catalogCall<{id: string}>('savePaper', {id: paper.id, paper});
 export const deletePaper = (id: string) => catalogCall<{id: string}>('deletePaper', {id});
 export const saveQuestion = (question: BankQuestion) => catalogCall<{id: string; version: number}>('saveQuestion', {id: question.id, question});
+export const publishReviewedQuestions = (paperId: string, questions: Array<Pick<BankQuestion, 'id' | 'version'>>) =>
+  catalogCall<{published: number}>('publishReviewedQuestions', {paperId, questions});
 export const deleteQuestion = (id: string) => catalogCall<{id: string}>('deleteQuestion', {id});
 export type PaperSuggestion = Partial<Pick<Paper, 'title' | 'year' | 'banca' | 'concurso' | 'orgao' | 'tipo' | 'cargo' | 'escolaridade' | 'materias'>>;
 export const importDrafts = (paperId: string, raw: string) => catalogCall<{drafts: BankQuestion[]; paper?: PaperSuggestion | null; provider?: string}>('importDrafts', {paperId, raw});
@@ -107,10 +109,13 @@ export const pdfUrl = (path: string) => {
   return `${endpoint}?id=${encodeURIComponent(match[1])}&kind=${match[2]}`;
 };
 
-export async function downloadPaperPdf(paper: Paper): Promise<File> {
+export async function downloadPaperPdf(paper: Paper, kind: 'exam' | 'answer' = 'exam'): Promise<File> {
+  const path = kind === 'exam' ? paper.pdfPath : paper.answerKeyPath;
+  if (!path) throw new Error('Este PDF ainda não foi anexado.');
   const token = await auth.currentUser?.getIdToken();
   if (!token) throw new Error('Entre na conta de administrador.');
-  const response = await fetch(pdfUrl(paper.pdfPath), {headers: {Authorization: `Bearer ${token}`}});
+  const response = await fetch(pdfUrl(path), {headers: {Authorization: `Bearer ${token}`}});
   if (!response.ok) throw new Error('Não foi possível abrir o PDF salvo. Tente novamente.');
-  return new File([await response.blob()], `${paper.title}.pdf`, {type: 'application/pdf'});
+  const name = kind === 'exam' ? paper.title : `${paper.title} - gabarito`;
+  return new File([await response.blob()], `${name}.pdf`, {type: 'application/pdf'});
 }
