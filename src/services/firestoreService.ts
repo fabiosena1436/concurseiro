@@ -192,7 +192,7 @@ export const getExam = async (examId: string): Promise<Exam | null> => {
  * @returns O ID do resultado salvo.
  */
 export const saveResult = async (
-  resultData: { examId: string; answers: { questionId: string; selectedAnswer?: number }[]; timeTaken: number }
+  resultData: { examId: string; answers: { questionId: string; selectedAnswer?: number | null }[]; timeTaken: number }
 ): Promise<string> => {
   const user = getAuth().currentUser;
   if (!user) throw new Error('Você precisa estar autenticado.');

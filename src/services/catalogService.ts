@@ -51,7 +51,7 @@ export const listQuestions = (filters: CatalogFilters = {}, cursor?: string, sta
 export const getPaper = (id: string) => catalogCall<Paper>('getPaper', {id});
 export const getQuestion = (id: string) => catalogCall<BankQuestion>('getQuestion', {id});
 export const studyHint = (questionId: string, message: string) => catalogCall<{hint: string}>('studyHint', {questionId, message});
-export const savePaper = (paper: Paper) => catalogCall<{id: string}>('savePaper', {id: paper.id, paper});
+export const savePaper = (paper: Paper) => catalogCall<{id: string; updatedAt?: string}>('savePaper', {id: paper.id, paper});
 export const deletePaper = (id: string) => catalogCall<{id: string}>('deletePaper', {id});
 export const saveQuestion = (question: BankQuestion) => catalogCall<{id: string; version: number}>('saveQuestion', {id: question.id, question});
 export const publishReviewedQuestions = (paperId: string, questions: Array<Pick<BankQuestion, 'id' | 'version'>>) =>
@@ -91,8 +91,8 @@ export const rejectIngestJob = (id: string) => ingestCall<{id: string}>('reject'
 export const retryIngestJob = (id: string) => ingestCall<{id: string}>('retry', {id});
 export const saveTaxonomy = (taxonomy: Taxonomy) => catalogCall<Taxonomy>('saveTaxonomy', {taxonomy});
 export const getAttempt = (id: string) => catalogCall<BankAttempt>('getAttempt', {id});
-export const saveAttempt = (id: string, answers: Record<string, number>) => catalogCall<{saved: boolean}>('saveAttempt', {id, answers});
-export const finishAttempt = (id: string, answers: Record<string, number>) => catalogCall<{score: number}>('finishAttempt', {id, answers});
+export const saveAttempt = (id: string, answers: Record<string, number>, expected?: Record<string, number | null>) => catalogCall<{saved: boolean; answers?: Record<string, number>}>('saveAttempt', {id, answers, expected});
+export const finishAttempt = (id: string, answers: Record<string, number>, expected?: Record<string, number | null>) => catalogCall<{score: number}>('finishAttempt', {id, answers, expected});
 export const listAttempts = (cursor?: string) => catalogCall<Page<BankAttemptSummary>>('listAttempts', {cursor});
 
 export async function uploadPdf(paperId: string, file: File, name: 'exam' | 'answer'): Promise<string> {

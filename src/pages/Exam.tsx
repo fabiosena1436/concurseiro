@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { getExam, saveResult } from '../services/firestoreService';
 import { useAuth } from '../hooks/useAuth';
-import { type Exam as ExamType, type UserAnswer } from '../types/exam';
+import type { Exam as ExamType } from '../types/exam';
 import { Loader } from '../components/common/Loader';
 import {
   Container,
@@ -131,14 +131,7 @@ export const Exam: React.FC = () => {
     setIsSubmitting(true);
     const timeTaken = Math.floor((Date.now() - startTime) / 1000);
 
-    const answers: UserAnswer[] = exam.questions.map(q => {
-      const selectedAnswer = userAnswers[q.id];
-      return {
-        questionId: q.id,
-        selectedAnswer: selectedAnswer ?? null,
-        isCorrect: false,
-      };
-    });
+    const answers = exam.questions.map(q => ({questionId: q.id, selectedAnswer: userAnswers[q.id] ?? null}));
 
     try {
       const resultId = await saveResult({

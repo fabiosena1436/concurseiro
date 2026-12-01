@@ -23,7 +23,7 @@ export function StudyOverview() {
     return result;
   }, {})).sort((a, b) => b.total - a.total).slice(0, 5);
   const weekly = [...(overview?.attempts ?? [])].filter(item => item.status === 'completed' && item.completedAt).slice(0, 28).reverse();
-  const reviewLink = weakest ? `/estudo-inteligente?${new URLSearchParams({concurso: weakest.concurso, subject: weakest.subject, topic: weakest.topic}).toString()}` : '/estudo-inteligente';
+  const reviewLink = weakest ? `/estudo-inteligente/gerar?${new URLSearchParams({concurso: weakest.concurso, subject: weakest.subject, topic: weakest.topic}).toString()}` : '/estudo-inteligente/gerar';
   return <Box sx={{mb: 4}}>
     <Typography variant="h5" component="h2" gutterBottom>Concurseiro Inteligente</Typography>
     {error && <Alert severity="warning" sx={{mb: 2}}>{error}</Alert>}
