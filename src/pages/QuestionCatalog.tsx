@@ -1,6 +1,7 @@
-import {useEffect, useState} from 'react';
+import {useEffect, useRef, useState} from 'react';
 import {Link, useNavigate, useSearchParams, useParams} from 'react-router-dom';
-import {Alert, Box, Button, Card, CardContent, Container, FormControlLabel, Radio, RadioGroup, Stack, TextField, Typography} from '@mui/material';
+import {Alert, Box, Button, Card, CardContent, Container, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, FormControlLabel, Radio, RadioGroup, Stack, TextField, Typography} from '@mui/material';
+import {UnsavedAnswersDialog} from '../components/common/UnsavedAnswersDialog';
 import {countQuestions, finishAttempt, getAttempt, getQuestion, listAttempts, listQuestions, saveAttempt, startFilteredAttempt, studyHint} from '../services/catalogService';
 import {useAuth} from '../hooks/useAuth';
 import type {BankAttempt, BankAttemptSummary, BankQuestion, CatalogFilters} from '../types/catalog';
@@ -33,11 +34,22 @@ export function QuestionCatalog() {
 
 export function BankQuestionDetails() {
   const {id = ''} = useParams();
+  return <BankQuestionDetailsView key={id} id={id}/>;
+}
+
+function BankQuestionDetailsView({id}: {id: string}) {
   const [q, setQ] = useState<BankQuestion | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
   const [revealed, setRevealed] = useState(false);
   const [error, setError] = useState('');
-  useEffect(() => {void import('../services/catalogService').then(s => s.getQuestion(id)).then(setQ).catch(e => setError(String(e)));}, [id]);
+  const [reload, setReload] = useState(0);
+  useEffect(() => {
+    let active = true;
+    void getQuestion(id).then(question => {if (active) setQ(question);})
+      .catch(cause => {if (active) setError(cause instanceof Error ? cause.message : 'Não foi possível carregar a questão.');});
+    return () => {active = false;};
+  }, [id, reload]);
+  if (!q) return <Container sx={{py: 4}}>{error ? <Alert severity="error" action={<Button color="inherit" onClick={() => {setError(''); setReload(value => value + 1);}}>Tentar novamente</Button>}>{error}</Alert> : 'Carregando questão...'}</Container>;
   return <Container maxWidth="md" sx={{py: 4}}>{error && <Alert severity="error">{error}</Alert>}{q && <><Typography variant="h4" component="h1">Questão {q.number || ''}</Typography><Typography color="text.secondary">{q.subject} · {q.topic} · {q.banca} · {q.year}</Typography>{(q.contextText || originalStatement(q)) && <Box sx={{my: 3, p: 2.5, bgcolor: 'grey.100', whiteSpace: 'pre-wrap', borderLeft: '4px solid', borderColor: 'primary.main'}}><Typography fontWeight={700} sx={{mb: 1}}>{q.contextText ? 'Texto base' : 'Enunciado original da prova'}</Typography><Typography>{q.contextText || originalStatement(q)}</Typography></Box>}<Typography variant="h6" sx={{my: 3}}>{q.text}</Typography><RadioGroup value={selected ?? ''} onChange={e => setSelected(Number(e.target.value))}>{q.options.map((option, i) => <FormControlLabel key={i} value={i} control={<Radio/>} label={`${String.fromCharCode(65+i)}. ${optionText(option, i)}`} disabled={revealed}/>)}</RadioGroup><Button variant="contained" onClick={() => setRevealed(true)} disabled={revealed} sx={{mt: 2}}>{revealed ? 'Correção exibida' : 'Revelar correção'}</Button>{revealed && <Alert severity={selected === q.correctAnswer ? 'success' : 'info'} sx={{mt: 2}}><strong>Gabarito: {String.fromCharCode(65 + (q.correctAnswer ?? 0))}. {optionText(q.options[q.correctAnswer ?? 0], q.correctAnswer ?? 0)}</strong><br/>{q.explanation}</Alert>}<StudyAssistant questionId={q.id}/><Box sx={{mt: 2}}><Button component={Link} to={`/provas/${q.paperId}`}>Ver prova de origem</Button>{q.adapted && <Typography variant="body2">Questão adaptada da fonte.</Typography>}</Box></>}</Container>;
 }
 
@@ -56,31 +68,134 @@ function StudyAssistant({questionId}: {questionId: string}) {
 
 export function BankTraining() {
   const {id = ''} = useParams();
+  return <BankTrainingView key={id} id={id}/>;
+}
+
+function BankTrainingView({id}: {id: string}) {
   const [attempt, setAttempt] = useState<BankAttempt | null>(null);
-  const [answers, setAnswers] = useState<Record<string, number>>({});
+  const [pending, setPending] = useState<Record<string, number>>({});
   const [index, setIndex] = useState(0);
   const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [sourceQuestions, setSourceQuestions] = useState<Record<string, BankQuestion>>({});
-  useEffect(() => {void getAttempt(id).then(a => {setAttempt(a); setAnswers(a.answers || {});}).catch(e => setError(String(e)));}, [id]);
+  const [busy, setBusy] = useState<'save' | 'finish' | 'load' | null>(null);
+  const [confirmFinish, setConfirmFinish] = useState(false);
+  const requestInFlight = useRef(false);
   useEffect(() => {
-    const current = attempt?.snapshot[index];
-    if (!current || current.contextText || sourceQuestions[current.id]) return;
     let active = true;
-    void getQuestion(current.id).then(question => {if (active) setSourceQuestions(previous => ({...previous, [current.id]: question}));}).catch(() => {if (active) setError('Não foi possível carregar o enunciado original desta questão.');});
+    void getAttempt(id).then(data => {if (active) setAttempt(data);})
+      .catch(cause => {if (active) setError(cause instanceof Error ? cause.message : 'Falha ao carregar o treino.');});
     return () => {active = false;};
-  }, [attempt, index, sourceQuestions]);
-  useEffect(() => {if (!attempt || attempt.status !== 'in_progress') return; const timer = window.setTimeout(() => {void saveAttempt(id, answers).catch(e => setError(String(e)));}, 600); return () => window.clearTimeout(timer);}, [answers, attempt, id]);
-  const finish = async () => {setBusy(true); try {await finishAttempt(id, answers); setAttempt(await getAttempt(id));} catch(e) {setError(String(e));} finally {setBusy(false);}};
-  if (!attempt) return <Container sx={{py: 4}}>{error || 'Carregando treino...'}</Container>;
+  }, [id]);
+
+  const refresh = async () => {
+    if (requestInFlight.current) return;
+    requestInFlight.current = true;
+    setBusy('load');
+    setError('');
+    try {
+      const data = await getAttempt(id);
+      setAttempt(data);
+      setPending(changes => data.status === 'completed' ? {} : Object.fromEntries(
+        Object.entries(changes).filter(([questionId, answer]) => data.answers?.[questionId] !== answer),
+      ));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Falha ao atualizar o treino.');
+    } finally {
+      requestInFlight.current = false;
+      setBusy(null);
+    }
+  };
+  if (!attempt) return <Container sx={{py: 4}}>{error ? <Alert severity="error" action={<Button color="inherit" disabled={Boolean(busy)} onClick={() => void refresh()}>Tentar novamente</Button>}>{error}</Alert> : 'Carregando treino...'}</Container>;
+
   const q = attempt.snapshot[index];
-  const source = sourceQuestions[q.id];
-  const statement = originalStatement(source ?? q);
-  return <Container maxWidth="md" sx={{py: 4}}><Typography variant="h4" component="h1">{attempt.status === 'completed' ? 'Resultado do treino' : 'Treino de questões'}</Typography>{error && <Alert severity="error">{error}</Alert>}{attempt.status === 'completed' && <Alert severity="success" sx={{my: 2}}>Acertos: {attempt.score?.toFixed(1)}%. Suas respostas e o gabarito desta tentativa foram preservados.</Alert>}
-    <Typography sx={{my: 2}}>Questão {index + 1} de {attempt.snapshot.length} · {q.subject} · {q.topic}</Typography>{(q.contextText || statement) && <Box sx={{my: 2, p: 2.5, bgcolor: 'grey.100', whiteSpace: 'pre-wrap', borderLeft: '4px solid', borderColor: 'primary.main'}}><Typography fontWeight={700} sx={{mb: 1}}>{q.contextText ? 'Texto base' : 'Enunciado original da prova'}</Typography><Typography>{q.contextText || statement}</Typography></Box>}<Typography variant="h6">{q.text}</Typography><RadioGroup value={answers[q.id] ?? ''} onChange={e => setAnswers({...answers, [q.id]: Number(e.target.value)})}>{q.options.map((option, i) => <FormControlLabel key={i} value={i} control={<Radio/>} disabled={attempt.status === 'completed'} label={`${String.fromCharCode(65+i)}. ${optionText(option, i)}`}/>)}</RadioGroup>
-    {attempt.status === 'in_progress' && <StudyAssistant key={q.id} questionId={q.id}/>}
-    {attempt.status === 'completed' && <Alert severity={answers[q.id] === q.correctAnswer ? 'success' : 'info'} sx={{mt: 2}}><strong>Gabarito: {String.fromCharCode(65 + (q.correctAnswer ?? 0))}. {optionText(q.options[q.correctAnswer ?? 0], q.correctAnswer ?? 0)}</strong><br/>{q.explanation}<br/><Link to={`/provas/${q.paperId}`}>Ver prova de origem</Link></Alert>}
-    <Stack direction="row" gap={1} sx={{mt: 3}}><Button disabled={index === 0} onClick={() => setIndex(index-1)}>Anterior</Button><Button disabled={index >= attempt.snapshot.length-1} onClick={() => setIndex(index+1)}>Próxima</Button>{attempt.status === 'in_progress' && <Button variant="contained" disabled={busy} onClick={() => void finish()}>Concluir treino</Button>}</Stack>
+  if (!q) return <Container sx={{py: 4}}><Alert severity="error">Este treino não contém questões disponíveis.</Alert></Container>;
+  const saved = attempt.answers || {};
+  const answers = {...saved, ...pending};
+  const pendingCount = Object.keys(pending).length;
+  const answeredCount = attempt.snapshot.filter(item => answers[item.id] !== undefined).length;
+  const completed = attempt.status === 'completed';
+  const statement = originalStatement(q);
+  const expected = (changes: Record<string, number>) => Object.fromEntries(Object.keys(changes).map(questionId => [questionId, saved[questionId] ?? null]));
+
+  const persist = async (changes: Record<string, number>) => {
+    if (requestInFlight.current || completed || !Object.keys(changes).length) return;
+    requestInFlight.current = true;
+    setBusy('save');
+    setError('');
+    try {
+      const result = await saveAttempt(id, changes, expected(changes));
+      setAttempt({...attempt, answers: result.answers ?? {...saved, ...changes}});
+      setPending({});
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Não foi possível salvar a seleção.');
+    } finally {
+      requestInFlight.current = false;
+      setBusy(null);
+    }
+  };
+  const select = (value: number) => {
+    if (requestInFlight.current || completed) return;
+    const changes = {...pending, [q.id]: value};
+    if (saved[q.id] === value) delete changes[q.id];
+    setPending(changes);
+    setError('');
+    void persist(changes);
+  };
+  const finish = async () => {
+    if (requestInFlight.current || completed) return;
+    requestInFlight.current = true;
+    setConfirmFinish(false);
+    setBusy('finish');
+    setError('');
+    try {
+      await finishAttempt(id, pending, expected(pending));
+      setAttempt(await getAttempt(id));
+      setPending({});
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Não foi possível confirmar a entrega.');
+    } finally {
+      requestInFlight.current = false;
+      setBusy(null);
+    }
+  };
+
+  return <Container maxWidth="md" sx={{py: 4}}>
+    <UnsavedAnswersDialog pending={!completed && pendingCount > 0}/>
+    <Typography variant="h4" component="h1">{completed ? 'Resultado do treino' : 'Treino de questões'}</Typography>
+    {error && <Alert severity="error" sx={{mt: 2}} action={<Button color="inherit" disabled={Boolean(busy)} onClick={() => void refresh()}>Atualizar respostas salvas</Button>}>{error}</Alert>}
+    {completed && <Alert severity="success" sx={{my: 2}}>Acertos: {attempt.score?.toFixed(1)}%. O resultado mostra as respostas e a correção registradas nesta tentativa.</Alert>}
+    <Typography sx={{my: 2}}>Questão {index + 1} de {attempt.snapshot.length} · {q.subject} · {q.topic}</Typography>
+    {(q.contextText || statement) && <Box sx={{my: 2, p: 2.5, bgcolor: 'grey.100', whiteSpace: 'pre-wrap', borderLeft: '4px solid', borderColor: 'primary.main'}}>
+      <Typography fontWeight={700} sx={{mb: 1}}>{q.contextText ? 'Texto base' : 'Enunciado original da prova'}</Typography>
+      <Typography>{q.contextText || statement}</Typography>
+    </Box>}
+    <Typography variant="h6" component="h2" id="training-question">{q.text}</Typography>
+    <RadioGroup aria-labelledby="training-question" value={answers[q.id] ?? ''} onChange={e => select(Number(e.target.value))}>
+      {q.options.map((option, i) => <FormControlLabel key={i} value={i} control={<Radio/>} disabled={completed || Boolean(busy)} label={`${String.fromCharCode(65 + i)}. ${optionText(option, i)}`}/>)}
+    </RadioGroup>
+    {!completed && <Stack direction="row" alignItems="center" flexWrap="wrap" gap={1} sx={{mt: 1}}>
+      <Typography role="status" variant="body2" color={pendingCount ? 'warning.main' : 'text.secondary'}>
+        {busy === 'save' ? 'Salvando resposta…' : pendingCount ? `${pendingCount} ${pendingCount === 1 ? 'resposta aguarda' : 'respostas aguardam'} confirmação.` : saved[q.id] !== undefined ? 'Resposta salva.' : 'A seleção é salva automaticamente.'}
+      </Typography>
+      {pendingCount > 0 && busy !== 'save' && <Button size="small" disabled={Boolean(busy)} onClick={() => void persist(pending)}>Tentar salvar</Button>}
+    </Stack>}
+    {!completed && <StudyAssistant key={q.id} questionId={q.id}/>}
+    {completed && <Alert severity={answers[q.id] === q.correctAnswer ? 'success' : 'info'} sx={{mt: 2}}>
+      <strong>Gabarito: {String.fromCharCode(65 + (q.correctAnswer ?? 0))}. {optionText(q.options[q.correctAnswer ?? 0], q.correctAnswer ?? 0)}</strong><br/>
+      {q.explanation}<br/><Link to={`/provas/${q.paperId}`}>Ver prova de origem</Link>
+    </Alert>}
+    <Stack direction="row" gap={1} flexWrap="wrap" sx={{mt: 3}}>
+      <Button disabled={Boolean(busy) || index === 0} onClick={() => setIndex(index - 1)}>Anterior</Button>
+      <Button disabled={Boolean(busy) || index >= attempt.snapshot.length - 1} onClick={() => setIndex(index + 1)}>Próxima</Button>
+      {!completed && <Button variant="contained" disabled={Boolean(busy)} onClick={() => setConfirmFinish(true)}>{busy === 'finish' ? 'Entregando…' : 'Concluir treino'}</Button>}
+    </Stack>
+    <Dialog open={confirmFinish} onClose={() => setConfirmFinish(false)} aria-labelledby="training-finish-title">
+      <DialogTitle id="training-finish-title">Entregar treino?</DialogTitle>
+      <DialogContent><DialogContentText>
+        Você selecionou respostas para {answeredCount} de {attempt.snapshot.length} questões.
+        {pendingCount > 0 && ' A entrega inclui as seleções ainda pendentes de gravação.'}
+      </DialogContentText></DialogContent>
+      <DialogActions><Button onClick={() => setConfirmFinish(false)}>Continuar respondendo</Button><Button variant="contained" disabled={Boolean(busy)} onClick={() => void finish()}>Entregar</Button></DialogActions>
+    </Dialog>
   </Container>;
 }
 

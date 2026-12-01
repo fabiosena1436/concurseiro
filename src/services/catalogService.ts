@@ -69,7 +69,7 @@ export const adminStats = () => catalogCall<{paperDrafts: number; papersPublishe
 export const getTaxonomy = () => catalogCall<Taxonomy>('getTaxonomy');
 export const importSourceCandidates = (items: Array<Pick<SourceCandidate, 'title' | 'year' | 'banca' | 'orgao' | 'cargo' | 'url'>>) => discoveryCall<{added: number; existing: number}>('importSourceCandidates', {items});
 export const listSourceCandidates = (cursor?: string) => discoveryCall<Page<SourceCandidate>>('listSourceCandidates', {cursor});
-export const reviewSourceCandidate = (id: string, status: SourceCandidate['status']) => discoveryCall<{id: string}>('reviewSourceCandidate', {id, status});
+export const reviewSourceCandidate = (id: string, status: SourceCandidate['status'], paperId?: string) => discoveryCall<{id: string}>('reviewSourceCandidate', {id, status, paperId});
 export const getDiscoverySettings = () => discoveryCall<DiscoverySettings>('getDiscoverySettings');
 export const saveDiscoverySettings = (enabled: boolean, terms: string[]) => discoveryCall<DiscoverySettings>('saveDiscoverySettings', {enabled, terms});
 export const runDiscoverySearch = (term: string) => discoveryCall<{added: number; found: number}>('runDiscoverySearch', {term});
@@ -81,12 +81,12 @@ async function telegramAdminCall<T>(functionName: 'configureTelegramWebhook' | '
 }
 export const configureTelegramWebhook = () => telegramAdminCall<{connected: boolean}>('configureTelegramWebhook');
 export const getTelegramWebhookStatus = () => telegramAdminCall<TelegramWebhookStatus>('telegramWebhookStatus');
-export type IngestJob = {id: string; paperId: string | null; paperStatus: string; title: string; url: string; status: 'extracting' | 'ready' | 'quota' | 'skipped' | 'failed' | 'rejected'; processedBlocks: number; questionCount: number; provider: string; issue: string; createdAt: string};
+export type IngestJob = {id: string; paperId: string | null; paperStatus: string; title: string; url: string; status: 'extracting' | 'ready' | 'reviewed' | 'quota' | 'skipped' | 'failed' | 'rejected'; processedBlocks: number; questionCount: number; provider: string; issue: string; createdAt: string};
 export type IngestStatus = {enabled: boolean; phase: 'running' | 'awaiting_review' | 'paused'; completedInCycle: number; maxPapersPerCycle: number; lastRunAt: string | null; lastError: string; jobs: IngestJob[]};
 export const getIngestStatus = () => ingestCall<IngestStatus>('status');
 export const pauseIngest = () => ingestCall<{phase: string}>('pause');
 export const resumeIngest = () => ingestCall<{phase: string}>('resume');
-export const runIngestOnce = () => ingestCall<Record<string, unknown>>('runOnce');
+export const runIngestOnce = () => ingestCall<{skipped?: string; error?: string; chunk?: number; totalChunks?: number; ready?: boolean}>('runOnce');
 export const rejectIngestJob = (id: string) => ingestCall<{id: string}>('reject', {id});
 export const retryIngestJob = (id: string) => ingestCall<{id: string}>('retry', {id});
 export const saveTaxonomy = (taxonomy: Taxonomy) => catalogCall<Taxonomy>('saveTaxonomy', {taxonomy});

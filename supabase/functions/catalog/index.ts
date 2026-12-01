@@ -38,6 +38,7 @@ const signedIn = (user: User) => {if (!user) fail(401, 'Entre na sua conta.');};
 const sha256 = async (value: string) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value)))].map(byte => byte.toString(16).padStart(2, '0')).join('');
 const fingerprint = async (...values: unknown[]) => sha256(values.map(canonical).join('|'));
 const standard = (value: string, entries: string[]) => entries.find(entry => canonical(entry) === canonical(value)) ?? value;
+const inheritedMetadata = ({banca, year, concurso, tipo, orgao, cargo, escolaridade}: Data) => ({banca, year, concurso, tipo, orgao, cargo, escolaridade});
 async function taxonomy(db: Client) {
   const row = checked((await db.from('catalog_taxonomy').select('data').eq('id', true).single()) as any) as Data;
   return {...emptyTaxonomy(), ...row.data};
@@ -196,10 +197,11 @@ async function handle(db: Client, action: string, input: Data, user: User): Prom
       const selected = byId.get(item.id);
       if (!selected || selected.status !== 'draft' || selected.version !== item.version) fail(409, 'Uma questão selecionada mudou. Reabra a revisão e selecione as questões novamente.');
       const q = selected!.data;
-      const warnings = Array.isArray(q.warnings) ? reviewWarnings(q.warnings) : q.warnings;
+      const warnings = reviewWarnings(q.warnings);
       const issues = questionPublicationIssues({...q, warnings});
       if (issues.length) fail(400, `Questão ${clean(q.number, 30) || item.id}: ${issues.join(' ')}`);
-      return {id: item.id, version: item.version, warnings, identityKey: await fingerprint(paperId, q.number || q.text)};
+      const metadata = inheritedMetadata(paper!.data);
+      return {id: item.id, version: item.version, warnings, identityKey: await fingerprint(paperId, q.number || q.text), metadata, filterKeys: filterKeys({...q, ...metadata}, 'question')};
     }));
 
     const published = checkedWrite(await db.rpc('publish_catalog_review', {p_paper_id: paperId, p_expected_paper: paper!.data, p_questions: questions, p_actor: user!.uid}), 'Há questões com o mesmo número ou enunciado nesta prova. Confira a seleção e as questões publicadas.');
@@ -220,7 +222,7 @@ async function handle(db: Client, action: string, input: Data, user: User): Prom
     const old = await row(db, 'catalog_questions', id);
     if (raw.version !== undefined && (!Number.isInteger(raw.version) || raw.version !== (old?.version ?? 0))) fail(409, 'A questão foi alterada. Reabra a revisão antes de salvar.');
     const version = (old?.version ?? 0) + 1;
-    const next = {id, paperId: q.paperId, sourceText: clean(q.sourceText, 20000), contextText: clean(q.contextText, 10000), number: clean(q.number, 30), page: Number.isInteger(q.page) ? q.page : null, adapted: q.adapted === true, text: clean(q.text, 20000), format: q.format, options: Array.isArray(q.options) ? q.options.slice(0, 5).map((value: unknown) => clean(value, 4000)) : [], correctAnswer: Number.isInteger(q.correctAnswer) ? q.correctAnswer : null, explanation: clean(q.explanation, 20000), observations: clean(q.observations, 2000), correctionReason: clean(q.correctionReason, 500), subject: clean(q.subject), topic: clean(q.topic), banca: paper!.data.banca, year: paper!.data.year, concurso: paper!.data.concurso, tipo: paper!.data.tipo, orgao: paper!.data.orgao, cargo: paper!.data.cargo, escolaridade: paper!.data.escolaridade, status: q.status, warnings: Array.isArray(q.warnings) ? q.warnings.map((value: unknown) => clean(value)).filter(Boolean) : [], version, reviewedBy: publishing ? user!.uid : old?.data.reviewedBy ?? null, reviewedAt: publishing ? now() : old?.data.reviewedAt ?? null, createdAt: old?.data.createdAt ?? now(), updatedAt: now()};
+    const next = {id, paperId: q.paperId, sourceText: clean(q.sourceText, 20000), contextText: clean(q.contextText, 10000), number: clean(q.number, 30), page: Number.isInteger(q.page) ? q.page : null, adapted: q.adapted === true, text: clean(q.text, 20000), format: q.format, options: Array.isArray(q.options) ? q.options.slice(0, 5).map((value: unknown) => clean(value, 4000)) : [], correctAnswer: Number.isInteger(q.correctAnswer) ? q.correctAnswer : null, explanation: clean(q.explanation, 20000), observations: clean(q.observations, 2000), correctionReason: clean(q.correctionReason, 500), subject: clean(q.subject), topic: clean(q.topic), ...inheritedMetadata(paper!.data), status: q.status, warnings: Array.isArray(q.warnings) ? q.warnings.map((value: unknown) => clean(value)).filter(Boolean) : [], version, reviewedBy: publishing ? user!.uid : old?.data.reviewedBy ?? null, reviewedAt: publishing ? now() : old?.data.reviewedAt ?? null, createdAt: old?.data.createdAt ?? now(), updatedAt: now()};
     const identity = await fingerprint(next.paperId, next.number || next.text);
     const savedVersion = checkedWrite(await db.rpc('save_catalog_question_editorial', {p_id: id, p_paper_id: next.paperId, p_expected_version: version - 1, p_expected_paper: paper!.data, p_question: next, p_identity_key: identity, p_filter_keys: filterKeys(next, 'question'), p_reason: next.correctionReason || 'Edição administrativa'}), 'A questão mudou ou já existe uma questão publicada com esse número ou enunciado.');
     return {id, version: savedVersion};
@@ -234,8 +236,8 @@ async function handle(db: Client, action: string, input: Data, user: User): Prom
     if (old!.status === 'archived') return {id};
     const paper = await row(db, 'catalog_papers', old!.paper_id);
     if (!paper) fail(404, 'Prova de origem não encontrada.');
-    const data = {...old!.data, status: 'archived', version: old!.version + 1, updatedAt: now()};
-    checkedWrite(await db.rpc('save_catalog_question_editorial', {p_id: id, p_paper_id: old!.paper_id, p_expected_version: old!.version, p_expected_paper: paper!.data, p_question: data, p_identity_key: old!.identity_key, p_filter_keys: old!.filter_keys, p_reason: 'Arquivamento'}));
+    const data = {...old!.data, ...inheritedMetadata(paper!.data), status: 'archived', version: old!.version + 1, updatedAt: now()};
+    checkedWrite(await db.rpc('save_catalog_question_editorial', {p_id: id, p_paper_id: old!.paper_id, p_expected_version: old!.version, p_expected_paper: paper!.data, p_question: data, p_identity_key: old!.identity_key, p_filter_keys: filterKeys(data, 'question'), p_reason: 'Arquivamento'}));
     return {id};
   }
   if (action === 'aiProviderStatus') {

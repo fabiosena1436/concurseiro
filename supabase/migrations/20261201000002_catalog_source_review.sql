@@ -66,6 +66,31 @@ begin
 end;
 $$;
 
+create function public.advance_catalog_ingest_job(p_id text, p_lease_until timestamptz, p_block integer, p_count integer, p_provider text)
+returns boolean language plpgsql security definer set search_path = '' as $$
+declare
+  v_ready boolean;
+begin
+  perform 1 from public.ingest_control where id = true and lease_until = p_lease_until and lease_until > now() for update;
+  if not found then raise exception using errcode = 'PT409', message = 'O prazo deste processamento expirou.'; end if;
+  update public.ingest_jobs
+  set next_chunk = p_block + 1, question_count = p_count, provider = p_provider, issue = '',
+    status = case when p_block + 1 >= jsonb_array_length(chunks) then 'ready' else 'extracting' end,
+    updated_at = now()
+  where id = p_id and status = 'extracting' and next_chunk = p_block
+  returning status = 'ready' into v_ready;
+  if not found then raise exception using errcode = 'PT409', message = 'O lote já avançou ou mudou de situação.'; end if;
+  if v_ready then
+    update public.ingest_control
+    set completed_in_cycle = completed_in_cycle + 1,
+      phase = case when enabled and phase = 'running' and completed_in_cycle + 1 >= max_papers_per_cycle then 'awaiting_review' else phase end,
+      last_error = '', updated_at = now()
+    where id = true;
+  end if;
+  return v_ready;
+end;
+$$;
+
 create function public.resume_catalog_ingest()
 returns void language plpgsql security definer set search_path = '' as $$
 declare
@@ -105,3 +130,5 @@ revoke all on function public.next_catalog_ingest_source(), public.link_catalog_
 grant execute on function public.next_catalog_ingest_source(), public.link_catalog_source(text, text, text), public.resume_catalog_ingest() to service_role;
 revoke all on function public.register_catalog_ingest_job(text, timestamptz, jsonb, text, text[], jsonb) from public, anon, authenticated;
 grant execute on function public.register_catalog_ingest_job(text, timestamptz, jsonb, text, text[], jsonb) to service_role;
+revoke all on function public.advance_catalog_ingest_job(text, timestamptz, integer, integer, text) from public, anon, authenticated;
+grant execute on function public.advance_catalog_ingest_job(text, timestamptz, integer, integer, text) to service_role;

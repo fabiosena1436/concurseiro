@@ -25,13 +25,15 @@ export type Paper = {
 export type SourceCandidate = {
   id: string;
   title: string;
-  year: number;
+  year: number | null;
   banca: string;
   orgao: string;
   cargo: string;
   url: string;
   status: 'pending' | 'accepted' | 'rejected';
   discoveredAt: string;
+  paperId?: string | null;
+  documentKind?: 'exam' | 'answer_key' | 'notice' | 'unknown';
 };
 
 export type TelegramInboxItem = {

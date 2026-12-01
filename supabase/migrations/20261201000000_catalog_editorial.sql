@@ -61,7 +61,7 @@ begin
   end if;
 
   select * into previous from public.catalog_questions where id = p_id for update;
-  if coalesce(previous.version, 0) <> p_expected_version or previous.paper_id is distinct from previous_paper_id then
+  if coalesce(previous.version, 0) is distinct from p_expected_version or previous.paper_id is distinct from previous_paper_id then
     raise sqlstate 'PT409' using message = 'A questão foi alterada. Reabra a revisão antes de salvar.';
   end if;
 
@@ -91,6 +91,12 @@ declare
   published_count integer := 0;
   reviewed_at timestamptz := now();
 begin
+  if jsonb_typeof(p_questions) is distinct from 'array' then
+    raise sqlstate 'PT400' using message = 'Seleção de questões inválida.';
+  end if;
+  if jsonb_array_length(p_questions) not between 1 and 500 then
+    raise sqlstate 'PT400' using message = 'Selecione de 1 a 500 questões.';
+  end if;
   select * into paper from public.catalog_papers where id = p_paper_id for update;
   if not found then raise sqlstate 'PT404' using message = 'Prova não encontrada.'; end if;
   if paper.data is distinct from p_expected_paper then
@@ -102,7 +108,7 @@ begin
 
   for item in select value from jsonb_array_elements(p_questions) order by value->>'id' loop
     select * into previous from public.catalog_questions where id = item->>'id' and paper_id = p_paper_id for update;
-    if not found or previous.status <> 'draft' or previous.version <> (item->>'version')::integer then
+    if not found or previous.status <> 'draft' or previous.version is distinct from (item->>'version')::integer then
       raise sqlstate 'PT409' using message = 'Uma questão selecionada mudou. Reabra a revisão e selecione as questões novamente.';
     end if;
 
@@ -112,7 +118,8 @@ begin
 
     update public.catalog_questions set status = 'published', version = previous.version + 1,
       identity_key = item->>'identityKey', updated_at = reviewed_at,
-      data = previous.data || jsonb_build_object(
+      filter_keys = array(select jsonb_array_elements_text(item->'filterKeys')),
+      data = previous.data || (item->'metadata') || jsonb_build_object(
         'status', 'published', 'version', previous.version + 1, 'warnings', item->'warnings',
         'reviewedBy', p_actor, 'reviewedAt', reviewed_at, 'updatedAt', reviewed_at
       ) where id = previous.id;

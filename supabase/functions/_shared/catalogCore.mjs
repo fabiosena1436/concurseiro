@@ -27,8 +27,8 @@ const paperIssues = (paper, publishing) => {
   if (missing.length) issues.push(`Preencha os dados da prova: ${missing.join(', ')}.`);
   if (!Number.isInteger(p.year) || p.year < 1900 || p.year > new Date().getFullYear() + 1) issues.push('Informe um ano de prova válido.');
   if (!Array.isArray(p.materias) || !p.materias.length || p.materias.length > 5 || p.materias.some(value => publishing ? pendingValue(value) : !clean(value))) issues.push('Informe de uma a cinco matérias da prova.');
-  if (!/^papers\/[A-Za-z0-9_-]+\/exam-[A-Za-z0-9_-]+\.pdf$/.test(p.pdfPath) || (p.id && !p.pdfPath.startsWith(`papers/${p.id}/`))) issues.push('Anexe o PDF desta prova.');
-  if (p.answerKeyPath && (!/^papers\/[A-Za-z0-9_-]+\/answer-[A-Za-z0-9_-]+\.pdf$/.test(p.answerKeyPath) || (p.id && !p.answerKeyPath.startsWith(`papers/${p.id}/`)))) issues.push('Anexe um PDF de gabarito associado a esta prova.');
+  if (typeof p.pdfPath !== 'string' || !/^papers\/[A-Za-z0-9_-]+\/exam-[A-Za-z0-9_-]+\.pdf$/.test(p.pdfPath) || (p.id && !p.pdfPath.startsWith(`papers/${p.id}/`))) issues.push('Anexe o PDF desta prova.');
+  if (p.answerKeyPath && (typeof p.answerKeyPath !== 'string' || !/^papers\/[A-Za-z0-9_-]+\/answer-[A-Za-z0-9_-]+\.pdf$/.test(p.answerKeyPath) || (p.id && !p.answerKeyPath.startsWith(`papers/${p.id}/`)))) issues.push('Anexe um PDF de gabarito associado a esta prova.');
   if (p.sourceUrl && !/^https:\/\/[^/]+/i.test(p.sourceUrl)) issues.push('Use um endereço HTTPS para a fonte original.');
   if (publishing && p.rightsConfirmed !== true) issues.push('Confirme o direito de disponibilizar o PDF.');
   return issues;
@@ -37,7 +37,9 @@ export const validPaper = paper => paperIssues(paper, false).length === 0;
 export const paperPublicationIssues = paper => paperIssues(paper, true);
 
 const informationalWarnings = new Set(['Gabarito e justificativa ainda não verificados.', 'Gabarito final oficial identificado; justificativa ainda não verificada.']);
-export const reviewWarnings = warnings => Array.isArray(warnings) ? warnings.filter(value => !informationalWarnings.has(value)) : [];
+export const reviewWarnings = warnings => Array.isArray(warnings)
+  ? warnings.filter(value => !informationalWarnings.has(value))
+  : warnings == null ? [] : ['Os avisos armazenados precisam ser revisados.'];
 
 export const questionPublicationIssues = question => {
   const q = question ?? {};
@@ -56,7 +58,7 @@ export const questionPublicationIssues = question => {
   }
   if (!Number.isInteger(q.correctAnswer) || q.correctAnswer < 0 || q.correctAnswer >= options.length || !clean(options[q.correctAnswer])) issues.push('Confirme o gabarito entre as alternativas disponíveis.');
   if (!clean(q.explanation) || q.explanation.length > 3000) issues.push('Informe uma justificativa com até 3.000 caracteres.');
-  if (!Array.isArray(q.warnings) || q.warnings.length) issues.push('Resolva os avisos de revisão antes de publicar.');
+  if (q.warnings != null && (!Array.isArray(q.warnings) || q.warnings.length)) issues.push('Resolva os avisos de revisão antes de publicar.');
   return issues;
 };
 export const validQuestion = (q, publishing) => {

@@ -1,6 +1,6 @@
 import {useCallback, useEffect, useState} from 'react';
 import {Alert, Box, Button, Card, CardContent, Checkbox, Container, FormControlLabel, MenuItem, Stack, Tab, Tabs, TextField, Typography} from '@mui/material';
-import {adminStats, deletePaper, deleteQuestion, downloadPaperPdf, getAiProviderStatus, getTaxonomy, importDrafts, listPapers, listQuestions, savePaper, saveQuestion, saveTaxonomy, uploadPdf} from '../services/catalogService';
+import {adminStats, deletePaper, deleteQuestion, downloadPaperPdf, getAiProviderStatus, getTaxonomy, importDrafts, listPapers, listQuestions, reviewSourceCandidate, savePaper, saveQuestion, saveTaxonomy, uploadPdf} from '../services/catalogService';
 import type {PaperSuggestion} from '../services/catalogService';
 import type {BankQuestion, Paper, Taxonomy} from '../types/catalog';
 import {SourceDiscovery} from './SourceDiscovery';
@@ -8,6 +8,7 @@ import {PaperReview} from './PaperReview';
 import {splitPaperText} from '../services/paperText';
 import {extractPaperPdfText} from '../services/pdfText';
 import {CUIDADOR_KEY_URL, verifiedAnswerForDraft} from '../services/verifiedAnswerKeys';
+import {questionPublicationIssues, reviewWarnings} from '../../supabase/functions/_shared/catalogCore.mjs';
 
 const newPaper = (): Paper => ({id: crypto.randomUUID(), title: '', year: new Date().getFullYear(), banca: '', concurso: '', orgao: '', tipo: '', cargo: '', escolaridade: '', materias: [], pdfPath: '', status: 'draft', rightsConfirmed: false});
 const newQuestion = (paper?: Paper): BankQuestion => ({id: '', paperId: paper?.id ?? '', sourceText: '', text: '', format: 'multiple', options: ['', '', '', '', ''], correctAnswer: null, explanation: '', subject: '', topic: '', banca: paper?.banca ?? '', year: paper?.year ?? 0, concurso: paper?.concurso ?? '', tipo: paper?.tipo ?? '', orgao: paper?.orgao ?? '', cargo: paper?.cargo ?? '', escolaridade: paper?.escolaridade ?? '', adapted: false, status: 'draft', warnings: [], version: 0});
@@ -33,6 +34,7 @@ export function AdminCatalog() {
   const [paper, setPaperState] = useState<Paper>(newPaper);
   const [question, setQuestionState] = useState<BankQuestion>(newQuestion);
   const [paperSubjects, setPaperSubjects] = useState<string | null>(null);
+  const [sourceLink, setSourceLink] = useState<{candidateId: string; paperId: string} | null>(null);
   const [questionWarnings, setQuestionWarnings] = useState<string | null>(null);
   const [pdf, setPdf] = useState<File | null>(null);
   const [answerFile, setAnswerFile] = useState<File | null>(null);
@@ -101,11 +103,24 @@ export function AdminCatalog() {
     setPaper({...next, updatedAt: saved.updatedAt ?? next.updatedAt});
     setPdf(null);
     setAnswerFile(null);
+    if (sourceLink?.paperId === next.id) {
+      try {
+        await reviewSourceCandidate(sourceLink.candidateId, 'accepted', next.id);
+        setSourceLink(null);
+      } catch (cause) {
+        await refresh();
+        throw new Error(`A prova foi salva. A fonte ainda precisa ser vinculada. ${messageOf(cause)}`);
+      }
+    }
     setMessage(status === 'published' ? 'Prova publicada salva.' : 'Rascunho da prova salvo.');
   });
   const saveCurrentQuestion = (status: BankQuestion['status']) => run(async () => {
     const warnings = questionWarnings === null ? question.warnings : parseList(questionWarnings, '\n');
-    const next = {...question, warnings, status};
+    const next = {...question, warnings: status === 'published' ? reviewWarnings(warnings) : warnings, status};
+    if (status === 'published') {
+      const issues = questionPublicationIssues(next);
+      if (issues.length) throw new Error(issues.join(' '));
+    }
     const saved = await saveQuestion(next);
     setQuestion({...next, id: saved.id, version: saved.version});
     setMessage(status === 'published' ? 'Questão publicada salva.' : 'Alterações da questão salvas.');
@@ -213,7 +228,13 @@ export function AdminCatalog() {
         setMessage('Taxonomia salva.');
       })}>Salvar taxonomia</Button>
     </Stack></CardContent></Card>}
-    {tab === 4 && <SourceDiscovery onSelect={selected => {setPaper(selected); setPdf(null); setAnswerFile(null); if (selected.pdfPath) {setReviewPaperId(selected.id); setTab(5);} else setTab(1);}}/>}
+    {tab === 4 && <SourceDiscovery onSelect={(selected, candidateId) => {
+      if (selected.pdfPath) openReview(selected.id);
+      else {
+        editPaper(selected);
+        setSourceLink(candidateId ? {candidateId, paperId: selected.id} : null);
+      }
+    }}/>}
     {tab === 5 && (reviewPaperId
       ? <PaperReview key={reviewPaperId} paperId={reviewPaperId} onOpenEditor={editPaper} onChanged={() => void refresh()} onBack={() => setReviewPaperId(null)}/>
       : <Card variant="outlined"><CardContent><Stack gap={1.5}>

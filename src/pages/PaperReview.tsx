@@ -28,10 +28,10 @@ const answerIndex = (question: BankQuestion) => {
   const selected = question.correctAnswer;
   return typeof selected === 'number' && Number.isInteger(selected) && selected >= 0 && Boolean(question.options[selected]?.trim()) ? selected : null;
 };
-const publicationIssues = (question: BankQuestion) => questionPublicationIssues({
-  ...question,
-  warnings: question.status === 'draft' ? reviewWarnings(question.warnings ?? []) : question.warnings ?? [],
-});
+const publicationIssues = (question: BankQuestion) => {
+  const warnings = question.status === 'draft' ? reviewWarnings(question.warnings ?? []) : question.warnings ?? [];
+  return [...questionPublicationIssues({...question, warnings: []}), ...warnings];
+};
 const editorQuestion = (editor: Editor) => ({...editor.question, warnings: editor.warningText.split('\n').map(warning => warning.trim()).filter(Boolean)});
 
 async function allQuestions(paperId: string, status: BankQuestion['status']) {
@@ -56,7 +56,7 @@ function sourceLink(value?: string) {
 }
 
 function Issues({items}: {items: string[]}) {
-  return <Box component="ul" sx={{my: 0, pl: 2.5}}>{items.map(item => <li key={item}>{item}</li>)}</Box>;
+  return <Box component="ul" sx={{my: 0, pl: 2.5}}>{[...new Set(items)].map(item => <li key={item}>{item}</li>)}</Box>;
 }
 
 export function PaperReview({paperId, onOpenEditor, onChanged, onBack}: {paperId: string; onOpenEditor: (paper: Paper) => void; onChanged: () => void; onBack: () => void}) {
@@ -380,6 +380,9 @@ export function PaperReview({paperId, onOpenEditor, onChanged, onBack}: {paperId
             <Issues items={editedIssues}/>
           </Alert>}
           {edited.status === 'draft' && paperIssues.length > 0 && <Alert severity="info">A prova ainda tem pendências de publicação. Salve a revisão e confira os dados da prova.</Alert>}
+          {edited.status === 'draft' && answerIndex(edited) === null && <Typography variant="body2" color="text.secondary">
+            Confirme o gabarito na fonte e salve o rascunho para pedir uma sugestão de justificativa à IA.
+          </Typography>}
           {documentActions}
           <Stack direction={{xs: 'column', sm: 'row'}} gap={1.5}>
             <TextField fullWidth label="Número na prova" value={edited.number ?? ''} disabled={busy} onChange={event => updateQuestion({number: event.target.value})}/>
