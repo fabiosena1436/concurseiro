@@ -131,6 +131,7 @@ function StudySessionView({id}: {id: string}) {
       const result = await finishStudy(id);
       setSession(result);
       setDrafts(result.selectedAnswers);
+      setMarks(result.markedForReview);
     } catch (cause) {
       setError(`Entrega não confirmada. ${message(cause)}`);
     } finally {

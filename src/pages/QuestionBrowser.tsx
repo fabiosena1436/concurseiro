@@ -1,5 +1,5 @@
 import {useEffect, useState} from 'react';
-import {Link, useNavigate, useSearchParams} from 'react-router-dom';
+import {Link, useLocation, useNavigate, useSearchParams} from 'react-router-dom';
 import {Accordion, AccordionDetails, AccordionSummary, Alert, Box, Button, Card, CardContent, Chip, Container, Divider, MenuItem, Skeleton, Stack, TextField, Typography} from '@mui/material';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import FilterAltOutlinedIcon from '@mui/icons-material/FilterAltOutlined';
@@ -44,6 +44,7 @@ export function QuestionCatalog() {
   const [error, setError] = useState('');
   const {user} = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
 
   const search = async (selected: CatalogFilters, next?: string) => {
     setLoading(true); setError('');
@@ -77,7 +78,7 @@ export function QuestionCatalog() {
   };
   const clear = () => {setFilters({}); setApplied({}); setParams({}); void search({});};
   const start = async () => {
-    if (!user) {void navigate('/login'); return;}
+    if (!user) {void navigate('/login', {state: {returnTo: `${location.pathname}${location.search}${location.hash}`}}); return;}
     setStarting(true); setError('');
     try {const result = await startFilteredAttempt(applied, Math.min(quantity, count)); void navigate(`/treinos/${result.id}`);}
     catch (cause) {setError(cause instanceof Error ? cause.message : 'Não foi possível iniciar o treino.'); setStarting(false);}

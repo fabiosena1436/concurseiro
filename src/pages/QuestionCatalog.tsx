@@ -123,6 +123,7 @@ function BankTrainingView({id}: {id: string}) {
     setError('');
     try {
       const result = await saveAttempt(id, changes, expected(changes));
+      if (!result.saved) throw new Error('O servidor ainda não confirmou o salvamento.');
       setAttempt({...attempt, answers: result.answers ?? {...saved, ...changes}});
       setPending({});
     } catch (cause) {
@@ -135,7 +136,7 @@ function BankTrainingView({id}: {id: string}) {
   const select = (value: number) => {
     if (requestInFlight.current || completed) return;
     const changes = {...pending, [q.id]: value};
-    if (saved[q.id] === value) delete changes[q.id];
+    if (saved[q.id] === value && !Object.hasOwn(pending, q.id)) delete changes[q.id];
     setPending(changes);
     setError('');
     void persist(changes);
