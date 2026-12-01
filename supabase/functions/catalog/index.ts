@@ -62,12 +62,18 @@ async function removePdfs(db: Client, paths: string[]) {
   }
 }
 async function listed(db: Client, table: string, status: string, filters: Data, cursor: string, limit = 20) {
-  let query = db.from(table).select('id,data').eq('status', status).order('id', {ascending: false}).limit(limit + 1);
+  const questions = table === 'catalog_questions';
+  const fields = questions ? 'id,data,status,paper_id,version' : 'id,data,status';
+  let query = db.from(table).select(fields).eq('status', status).order('id', {ascending: false}).limit(limit + 1);
   const keys = requestedKeys(filters);
   if (keys.length) query = query.contains('filter_keys', keys);
   if (cursor) query = query.lt('id', cursor);
-  const rows = checked((await query) as any) as Array<{id: string; data: Data}>;
-  return {items: rows.slice(0, limit).map(item => ({...item.data, id: item.id})), nextCursor: rows.length > limit ? rows[limit - 1].id : null};
+  const rows = checked(await query) as Array<{id: string; data: Data; status: string; paper_id?: string; version?: number}>;
+  const items = rows.slice(0, limit).map(item => ({
+    ...item.data, id: item.id, status: item.status,
+    ...(questions ? {paperId: item.paper_id, version: item.version} : {})
+  }));
+  return {items, nextCursor: rows.length > limit ? rows[limit - 1].id : null};
 }
 async function pdfResponse(request: Request, db: Client, user: User) {
   const url = new URL(request.url);
@@ -119,6 +125,9 @@ async function handle(db: Client, action: string, input: Data, user: User): Prom
     const result = await db.rpc('catalog_question_facets');
     return checked(result as any);
   }
+  if (action === 'paperFacets') {
+    return checked(await db.rpc('catalog_paper_facets'));
+  }
   if (action === 'listPapers' || action === 'listQuestions' || action === 'countQuestions') {
     const table = action === 'listPapers' ? 'catalog_papers' : 'catalog_questions';
     const status = user?.admin && ['draft', 'archived'].includes(input.status) ? input.status : 'published';
@@ -137,7 +146,10 @@ async function handle(db: Client, action: string, input: Data, user: User): Prom
     const paper = action === 'getPaper';
     const item = await row(db, paper ? 'catalog_papers' : 'catalog_questions', clean(input.id, 100));
     if (!item || (item.status !== 'published' && !user?.admin)) fail(404, 'Conteúdo não encontrado.');
-    return {...item!.data, id: item!.id};
+    return {
+      ...item!.data, id: item!.id, status: item!.status,
+      ...(paper ? {} : {paperId: item!.paper_id, version: item!.version})
+    };
   }
   if (action === 'savePaper') {
     adminOnly(user);
@@ -145,7 +157,16 @@ async function handle(db: Client, action: string, input: Data, user: User): Prom
     if (!/^[A-Za-z0-9_-]{1,100}$/.test(id)) fail(400, 'ID da prova inválido.');
     const t = await taxonomy(db);
     const raw = input.paper ?? {};
-    const p = {...raw, id, banca: standard(raw.banca, t.bancas), concurso: standard(raw.concurso, t.concursos), orgao: standard(raw.orgao, t.orgaos), tipo: standard(raw.tipo, t.tipos), cargo: standard(raw.cargo, t.cargos), escolaridade: standard(raw.escolaridade, t.escolaridades), materias: Array.isArray(raw.materias) ? raw.materias.map((value: string) => standard(value, t.materias)) : []};
+    const p = {
+      ...raw, id,
+      banca: standard(raw.banca, t.bancas),
+      concurso: standard(raw.concurso, t.concursos),
+      orgao: standard(raw.orgao, t.orgaos),
+      tipo: standard(raw.tipo, t.tipos),
+      cargo: standard(raw.cargo, t.cargos),
+      escolaridade: standard(raw.escolaridade, t.escolaridades),
+      materias: Array.isArray(raw.materias) ? raw.materias.map((value: string) => standard(value, t.materias)) : []
+    };
     const status = p.status === 'published' ? 'published' : 'draft';
     const issues = status === 'published' ? paperPublicationIssues(p) : [];
     if (issues.length) fail(400, issues.join(' '));
@@ -156,9 +177,24 @@ async function handle(db: Client, action: string, input: Data, user: User): Prom
     if (p.answerKeyPath) await verifyPdf(db, p.answerKeyPath);
     const updatedAt = now();
     const preservedRights = old?.data.rightsConfirmed === true && old.data.pdfPath === p.pdfPath;
-    const next = {id, title: clean(p.title, 200), year: p.year, banca: clean(p.banca), concurso: clean(p.concurso), orgao: clean(p.orgao), tipo: clean(p.tipo), cargo: clean(p.cargo), escolaridade: clean(p.escolaridade), materias: [...new Set(p.materias.map((value: string) => clean(value)))], pdfPath: p.pdfPath, answerKeyPath: clean(p.answerKeyPath, 200), sourceUrl: clean(p.sourceUrl, 500), attribution: clean(p.attribution, 500), notes: clean(p.notes, 2000), rightsConfirmed: p.rightsConfirmed === true, rightsConfirmedBy: p.rightsConfirmed === true ? (preservedRights ? old?.data.rightsConfirmedBy ?? user!.uid : user!.uid) : null, rightsConfirmedAt: p.rightsConfirmed === true ? (preservedRights ? old?.data.rightsConfirmedAt ?? updatedAt : updatedAt) : null, status, createdAt: old?.data.createdAt ?? updatedAt, updatedAt};
+    const rightsConfirmed = p.rightsConfirmed === true;
+    const next = {
+      id, title: clean(p.title, 200), year: p.year,
+      banca: clean(p.banca), concurso: clean(p.concurso), orgao: clean(p.orgao),
+      tipo: clean(p.tipo), cargo: clean(p.cargo), escolaridade: clean(p.escolaridade),
+      materias: [...new Set(p.materias.map((value: string) => clean(value)))],
+      pdfPath: p.pdfPath, answerKeyPath: clean(p.answerKeyPath, 200),
+      sourceUrl: clean(p.sourceUrl, 500), attribution: clean(p.attribution, 500), notes: clean(p.notes, 2000),
+      rightsConfirmed,
+      rightsConfirmedBy: rightsConfirmed ? (preservedRights && old?.data.rightsConfirmedBy || user!.uid) : null,
+      rightsConfirmedAt: rightsConfirmed ? (preservedRights && old?.data.rightsConfirmedAt || updatedAt) : null,
+      status, createdAt: old?.data.createdAt ?? updatedAt, updatedAt
+    };
     const identity = await fingerprint(next.title, next.year, next.banca, next.concurso, next.orgao, next.tipo, next.cargo);
-    checkedWrite(await db.rpc('save_catalog_paper_editorial', {p_id: id, p_before: old?.data ?? null, p_paper: next, p_identity_key: identity, p_filter_keys: filterKeys(next, 'paper')}), 'A prova mudou ou já existe outra prova com os mesmos dados de identificação.');
+    checkedWrite(await db.rpc('save_catalog_paper_editorial', {
+      p_id: id, p_before: old?.data ?? null, p_paper: next,
+      p_identity_key: identity, p_filter_keys: filterKeys(next, 'paper')
+    }), 'A prova mudou ou já existe outra prova com os mesmos dados de identificação.');
     const replaced = [old?.data.pdfPath !== next.pdfPath ? old?.data.pdfPath : null, old?.data.answerKeyPath !== next.answerKeyPath ? old?.data.answerKeyPath : null].filter((path): path is string => typeof path === 'string' && !!path);
     await removePdfs(db, replaced);
     return {id, updatedAt};
@@ -191,20 +227,30 @@ async function handle(db: Client, action: string, input: Data, user: User): Prom
 
     const batches: string[][] = [];
     for (let start = 0; start < ids.length; start += 40) batches.push(ids.slice(start, start + 40));
-    const rows = (await Promise.all(batches.map(async batch => checked(await db.from('catalog_questions').select('id,data,status,version').eq('paper_id', paperId).in('id', batch))))).flat();
+    const pages = await Promise.all(batches.map(async batch => {
+      const result = await db.from('catalog_questions').select('id,data,status,version').eq('paper_id', paperId).in('id', batch);
+      return checked(result) as Array<{id: string; data: Data; status: string; version: number}>;
+    }));
+    const rows = pages.flat();
     const byId = new Map(rows.map(item => [item.id, item]));
     const questions = await Promise.all(selection.map(async item => {
       const selected = byId.get(item.id);
       if (!selected || selected.status !== 'draft' || selected.version !== item.version) fail(409, 'Uma questão selecionada mudou. Reabra a revisão e selecione as questões novamente.');
       const q = selected!.data;
       const warnings = reviewWarnings(q.warnings);
-      const issues = questionPublicationIssues({...q, warnings});
+      const issues = questionPublicationIssues({...q, paperId, warnings});
       if (issues.length) fail(400, `Questão ${clean(q.number, 30) || item.id}: ${issues.join(' ')}`);
       const metadata = inheritedMetadata(paper!.data);
-      return {id: item.id, version: item.version, warnings, identityKey: await fingerprint(paperId, q.number || q.text), metadata, filterKeys: filterKeys({...q, ...metadata}, 'question')};
+      return {
+        id: item.id, version: item.version, warnings,
+        identityKey: await fingerprint(paperId, q.number || q.text),
+        metadata, filterKeys: filterKeys({...q, ...metadata, paperId}, 'question')
+      };
     }));
 
-    const published = checkedWrite(await db.rpc('publish_catalog_review', {p_paper_id: paperId, p_expected_paper: paper!.data, p_questions: questions, p_actor: user!.uid}), 'Há questões com o mesmo número ou enunciado nesta prova. Confira a seleção e as questões publicadas.');
+    const published = checkedWrite(await db.rpc('publish_catalog_review', {
+      p_paper_id: paperId, p_expected_paper: paper!.data, p_questions: questions, p_actor: user!.uid
+    }), 'Há questões com o mesmo número ou enunciado nesta prova. Confira a seleção e as questões publicadas.');
     return {published};
   }
   if (action === 'saveQuestion') {
@@ -222,9 +268,28 @@ async function handle(db: Client, action: string, input: Data, user: User): Prom
     const old = await row(db, 'catalog_questions', id);
     if (raw.version !== undefined && (!Number.isInteger(raw.version) || raw.version !== (old?.version ?? 0))) fail(409, 'A questão foi alterada. Reabra a revisão antes de salvar.');
     const version = (old?.version ?? 0) + 1;
-    const next = {id, paperId: q.paperId, sourceText: clean(q.sourceText, 20000), contextText: clean(q.contextText, 10000), number: clean(q.number, 30), page: Number.isInteger(q.page) ? q.page : null, adapted: q.adapted === true, text: clean(q.text, 20000), format: q.format, options: Array.isArray(q.options) ? q.options.slice(0, 5).map((value: unknown) => clean(value, 4000)) : [], correctAnswer: Number.isInteger(q.correctAnswer) ? q.correctAnswer : null, explanation: clean(q.explanation, 20000), observations: clean(q.observations, 2000), correctionReason: clean(q.correctionReason, 500), subject: clean(q.subject), topic: clean(q.topic), ...inheritedMetadata(paper!.data), status: q.status, warnings: Array.isArray(q.warnings) ? q.warnings.map((value: unknown) => clean(value)).filter(Boolean) : [], version, reviewedBy: publishing ? user!.uid : old?.data.reviewedBy ?? null, reviewedAt: publishing ? now() : old?.data.reviewedAt ?? null, createdAt: old?.data.createdAt ?? now(), updatedAt: now()};
+    const updatedAt = now();
+    const next = {
+      id, paperId: q.paperId,
+      sourceText: clean(q.sourceText, 20000), contextText: clean(q.contextText, 10000),
+      number: clean(q.number, 30), page: Number.isInteger(q.page) ? q.page : null, adapted: q.adapted === true,
+      text: clean(q.text, 20000), format: q.format,
+      options: Array.isArray(q.options) ? q.options.slice(0, 5).map((value: unknown) => clean(value, 4000)) : [],
+      correctAnswer: Number.isInteger(q.correctAnswer) ? q.correctAnswer : null,
+      explanation: clean(q.explanation, 20000), observations: clean(q.observations, 2000),
+      correctionReason: clean(q.correctionReason, 500), subject: clean(q.subject), topic: clean(q.topic),
+      ...inheritedMetadata(paper!.data),
+      status: q.status, warnings: Array.isArray(q.warnings) ? q.warnings.map((value: unknown) => clean(value)).filter(Boolean) : [],
+      version, reviewedBy: publishing ? user!.uid : old?.data.reviewedBy ?? null,
+      reviewedAt: publishing ? updatedAt : old?.data.reviewedAt ?? null,
+      createdAt: old?.data.createdAt ?? updatedAt, updatedAt
+    };
     const identity = await fingerprint(next.paperId, next.number || next.text);
-    const savedVersion = checkedWrite(await db.rpc('save_catalog_question_editorial', {p_id: id, p_paper_id: next.paperId, p_expected_version: version - 1, p_expected_paper: paper!.data, p_question: next, p_identity_key: identity, p_filter_keys: filterKeys(next, 'question'), p_reason: next.correctionReason || 'Edição administrativa'}), 'A questão mudou ou já existe uma questão publicada com esse número ou enunciado.');
+    const savedVersion = checkedWrite(await db.rpc('save_catalog_question_editorial', {
+      p_id: id, p_paper_id: next.paperId, p_expected_version: version - 1, p_expected_paper: paper!.data,
+      p_question: next, p_identity_key: identity, p_filter_keys: filterKeys(next, 'question'),
+      p_reason: next.correctionReason || 'Edição administrativa'
+    }), 'A questão mudou ou já existe uma questão publicada com esse número ou enunciado.');
     return {id, version: savedVersion};
   }
   if (action === 'deleteQuestion') {
@@ -326,11 +391,16 @@ async function handle(db: Client, action: string, input: Data, user: User): Prom
       if (!attempt || (attempt.user_id !== user!.uid && !user?.admin)) fail(404, 'Treino não encontrado.');
       return visibleAttempt({...attempt!.data, status: attempt!.status});
     }
-    let query = db.from('catalog_attempts').select('id,data,status').eq('user_id', user!.uid).order('id', {ascending: false}).limit(21);
+    let query = db.from('catalog_attempts').select('id,data,status,created_at').eq('user_id', user!.uid).order('created_at', {ascending: false}).order('id', {ascending: false}).limit(21);
     const cursor = clean(input.cursor, 100);
-    if (cursor) query = query.lt('id', cursor);
+    if (cursor) {
+      if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(cursor)) fail(400, 'Página de treinos inválida.');
+      const anchor = checked((await db.from('catalog_attempts').select('created_at').eq('id', cursor).eq('user_id', user!.uid).maybeSingle()) as any) as Data | null;
+      if (!anchor) fail(404, 'Página de treinos não encontrada.');
+      query = query.or(`created_at.lt.${anchor!.created_at},and(created_at.eq.${anchor!.created_at},id.lt.${cursor})`);
+    }
     const rows = checked((await query) as any) as Data[];
-    return {items: rows.slice(0, 20).map(q => {const a = q.data; return {id: q.id, userId: a.userId, questionIds: a.questionIds, status: q.status, score: a.score ?? null, timeTaken: a.timeTaken ?? null, createdAt: a.createdAt, completedAt: a.completedAt ?? null};}), nextCursor: rows.length > 20 ? rows[19].id : null};
+    return {items: rows.slice(0, 20).map(q => {const a = q.data; return {id: q.id, userId: a.userId, questionIds: a.questionIds, status: q.status, score: a.score ?? null, timeTaken: a.timeTaken ?? null, createdAt: a.createdAt ?? q.created_at, completedAt: a.completedAt ?? null};}), nextCursor: rows.length > 20 ? rows[19].id : null};
   }
   if (action === 'saveAttempt' || action === 'finishAttempt') {
     signedIn(user);

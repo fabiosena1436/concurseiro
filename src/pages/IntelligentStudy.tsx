@@ -1,6 +1,6 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {Link, useNavigate, useParams, useSearchParams} from 'react-router-dom';
-import {Alert, Box, Button, Card, CardContent, Checkbox, Chip, Container, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, FormControl, FormControlLabel, InputLabel, MenuItem, Radio, RadioGroup, Select, Stack, TextField, Typography} from '@mui/material';
+import {Alert, Box, Button, Card, CardActionArea, CardContent, Checkbox, Chip, Container, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, FormControl, FormControlLabel, InputLabel, MenuItem, Radio, RadioGroup, Select, Stack, TextField, Typography} from '@mui/material';
 import {UnsavedAnswersDialog} from '../components/common/UnsavedAnswersDialog';
 import {answerStudy, finishStudy, getStudy, markStudyQuestion, startStudy} from '../services/studyService';
 import {nextProgressiveIndex} from '../../supabase/functions/_shared/studyCore.mjs';
@@ -27,7 +27,13 @@ export function IntelligentStudy() {
     <Typography color="text.secondary" sx={{mb: 3}}>Estude de forma inteligente. A plataforma identifica suas dificuldades, acompanha sua evolução e prepara exercícios personalizados para ajudar você a conquistar sua aprovação.</Typography>
     <Typography fontWeight={700} sx={{mb: 2}}>Aprenda com seus erros. Evolua a cada questão. Prepare-se para a aprovação.</Typography>
     <Stack direction={{xs: 'column', sm: 'row'}} gap={2} sx={{mb: 3}}>
-      {([{id: 'learning', title: 'Modo Aprendizado', detail: 'Responda uma questão por vez e veja a correção imediatamente.'}, {id: 'exam', title: 'Modo Prova', detail: 'Faça a prova com cronômetro e veja o gabarito ao entregar.'}] as const).map(item => <Card key={item.id} variant="outlined" onClick={() => setConfig({...config, mode: item.id})} sx={{flex: 1, cursor: 'pointer', borderColor: config.mode === item.id ? 'primary.main' : 'divider', borderWidth: 2}}><CardContent><Typography variant="h6">{item.title}</Typography><Typography color="text.secondary">{item.detail}</Typography></CardContent></Card>)}
+      {([{id: 'learning', title: 'Modo Aprendizado', detail: 'Responda uma questão por vez e veja a correção imediatamente.'}, {id: 'exam', title: 'Modo Prova', detail: 'Faça a prova com cronômetro e veja o gabarito ao entregar.'}] as const).map(item => (
+        <Card key={item.id} variant="outlined" sx={{flex: 1, borderColor: config.mode === item.id ? 'primary.main' : 'divider', borderWidth: 2}}>
+          <CardActionArea aria-pressed={config.mode === item.id} disabled={busy} onClick={() => setConfig(current => ({...current, mode: item.id}))} sx={{height: '100%'}}>
+            <CardContent><Typography variant="h6">{item.title}</Typography><Typography color="text.secondary">{item.detail}</Typography></CardContent>
+          </CardActionArea>
+        </Card>
+      ))}
     </Stack>
     <Stack gap={2} component="form" onSubmit={event => {event.preventDefault(); void start();}}>
       {field('concurso', 'Concurso', true)}{field('cargo', 'Cargo')}{field('banca', 'Banca organizadora')}{field('subject', 'Disciplina', true)}{field('topic', 'Assunto (opcional)')}
@@ -37,7 +43,7 @@ export function IntelligentStudy() {
       </Stack>
       <TextField label="Conteúdo do edital (opcional)" value={config.edital} onChange={e => setConfig({...config, edital: e.target.value})} multiline minRows={3} inputProps={{maxLength: 4000}}/>
       <FormControlLabel control={<Checkbox checked={config.useHistory} onChange={e => setConfig({...config, useHistory: e.target.checked})}/>} label="Usar meu histórico para escolher assuntos e evitar repetições"/>
-      <Alert severity="info">As questões são autorais, geradas por IA. Confira informações jurídicas em fonte oficial. Cada sessão usa uma geração da sua cota.</Alert>
+      <Alert severity="info">As questões são autorais, geradas por IA. Para matérias jurídicas, consulte as <Button component={Link} to="/questoes" size="small" sx={{verticalAlign: 'baseline'}}>questões revisadas do acervo</Button>. Cada sessão usa uma geração da sua cota.</Alert>
       {error && <Alert severity="error">{error}</Alert>}
       <Button type="submit" variant="contained" disabled={busy || !config.concurso.trim() || !config.subject.trim() || !Number.isInteger(config.quantity) || config.quantity < 1 || config.quantity > 40}>{busy ? 'Preparando questões...' : 'Iniciar estudo'}</Button>
     </Stack>

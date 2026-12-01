@@ -120,7 +120,7 @@ begin
       identity_key = item->>'identityKey', updated_at = reviewed_at,
       filter_keys = array(select jsonb_array_elements_text(item->'filterKeys')),
       data = previous.data || (item->'metadata') || jsonb_build_object(
-        'status', 'published', 'version', previous.version + 1, 'warnings', item->'warnings',
+        'status', 'published', 'paperId', p_paper_id, 'version', previous.version + 1, 'warnings', item->'warnings',
         'reviewedBy', p_actor, 'reviewedAt', reviewed_at, 'updatedAt', reviewed_at
       ) where id = previous.id;
     published_count := published_count + 1;
