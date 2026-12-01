@@ -1,5 +1,5 @@
 import {useEffect, useState} from 'react';
-import {Link, useNavigate, useSearchParams} from 'react-router-dom';
+import {Link, useLocation, useNavigate, useSearchParams} from 'react-router-dom';
 import {Accordion, AccordionDetails, AccordionSummary, Alert, Box, Button, Card, CardContent, Chip, Container, Divider, MenuItem, Skeleton, Stack, TextField, Typography} from '@mui/material';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import FilterAltOutlinedIcon from '@mui/icons-material/FilterAltOutlined';
@@ -7,6 +7,7 @@ import SchoolOutlinedIcon from '@mui/icons-material/SchoolOutlined';
 import {countQuestions, getQuestionFacets, listQuestions, startFilteredAttempt} from '../services/catalogService';
 import {useAuth} from '../hooks/useAuth';
 import type {BankQuestion, CatalogFilters, QuestionFacets} from '../types/catalog';
+import {optionText, originalStatement} from '../utils/questionDisplay';
 
 const emptyFacets: QuestionFacets = {bancas: [], materias: [], assuntos: [], orgaos: [], cargos: [], anos: [], escolaridades: [], tipos: []};
 const filterFields: Array<{key: keyof CatalogFilters; label: string; facet?: keyof QuestionFacets}> = [
@@ -43,6 +44,7 @@ export function QuestionCatalog() {
   const [error, setError] = useState('');
   const {user} = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
 
   const search = async (selected: CatalogFilters, next?: string) => {
     setLoading(true); setError('');
@@ -76,7 +78,7 @@ export function QuestionCatalog() {
   };
   const clear = () => {setFilters({}); setApplied({}); setParams({}); void search({});};
   const start = async () => {
-    if (!user) {void navigate('/login'); return;}
+    if (!user) {void navigate('/login', {state: {returnTo: `${location.pathname}${location.search}${location.hash}`}}); return;}
     setStarting(true); setError('');
     try {const result = await startFilteredAttempt(applied, Math.min(quantity, count)); void navigate(`/treinos/${result.id}`);}
     catch (cause) {setError(cause instanceof Error ? cause.message : 'Não foi possível iniciar o treino.'); setStarting(false);}
@@ -106,7 +108,7 @@ export function QuestionCatalog() {
         {error && <Alert severity="error" sx={{mb: 2}}>{error}</Alert>}
         {loading && questions.length === 0 && <Stack gap={2}>{[1, 2, 3].map(item => <Skeleton key={item} variant="rounded" height={170}/>)}</Stack>}
         {!loading && count === 0 && !error && <Card variant="outlined" sx={{textAlign: 'center', py: 6, px: 3}}><SchoolOutlinedIcon sx={{fontSize: 46, color: 'primary.main', mb: 1}}/><Typography variant="h5" fontWeight={800}>Nenhuma questão publicada para esses filtros</Typography><Typography color="text.secondary" sx={{mt: 1, maxWidth: 560, mx: 'auto'}}>Amplie os critérios ou aguarde a revisão do acervo. As provas importadas só entram no banco depois da conferência das respostas e justificativas.</Typography><Stack direction="row" justifyContent="center" gap={1} sx={{mt: 3}}><Button variant="outlined" onClick={clear}>Ver todos os filtros</Button>{user && <Button component={Link} to="/estudo-inteligente">Estudar com IA</Button>}</Stack></Card>}
-        <Stack gap={2}>{questions.map(question => <Card key={question.id} variant="outlined" sx={{borderColor: 'divider', '&:hover': {borderColor: 'primary.light', boxShadow: '0 12px 28px #122b4310'}}}><CardContent sx={{p: 3}}><Stack direction="row" gap={1} flexWrap="wrap" sx={{mb: 1.5}}><Chip size="small" label={question.subject || 'Matéria não informada'} sx={{bgcolor: 'primary.light', color: 'primary.dark'}}/><Chip size="small" variant="outlined" label={`${question.banca} · ${question.year}`}/>{question.contextText && <Chip size="small" variant="outlined" label="Com texto base"/>}</Stack><Typography variant="h6" sx={{fontWeight: 700, lineHeight: 1.45}}>{question.text}</Typography><Box sx={{mt: 2, color: 'text.secondary'}}>{question.options.slice(0, 5).map((option, index) => <Typography key={index} variant="body2" sx={{mt: .6}}><Box component="span" sx={{fontWeight: 700, color: 'text.primary', mr: 1}}>{String.fromCharCode(65 + index)}.</Box>{option.replace(/^\s*[A-E][.)]\s*/i, '')}</Typography>)}</Box><Divider sx={{my: 2}}/><Stack direction="row" alignItems="center" justifyContent="space-between" gap={1}><Typography variant="body2" color="text.secondary">{question.orgao} · {question.cargo}</Typography><Button component={Link} to={`/questoes/${question.id}`} variant="outlined">Estudar questão</Button></Stack></CardContent></Card>)}</Stack>
+        <Stack gap={2}>{questions.map(question => <Card key={question.id} variant="outlined" sx={{borderColor: 'divider', '&:hover': {borderColor: 'primary.light', boxShadow: '0 12px 28px #122b4310'}}}><CardContent sx={{p: 3}}><Stack direction="row" gap={1} flexWrap="wrap" sx={{mb: 1.5}}><Chip size="small" label={question.subject || 'Matéria não informada'} sx={{bgcolor: 'primary.light', color: 'primary.dark'}}/><Chip size="small" variant="outlined" label={`${question.banca} · ${question.year}`}/>{(question.contextText || originalStatement(question)) && <Chip size="small" variant="outlined" label="Com texto de apoio"/>}</Stack><Typography variant="h6" sx={{fontWeight: 700, lineHeight: 1.45}}>{question.text}</Typography><Box sx={{mt: 2, color: 'text.secondary'}}>{question.options.slice(0, 5).map((option, index) => <Typography key={index} variant="body2" sx={{mt: .6}}><Box component="span" sx={{fontWeight: 700, color: 'text.primary', mr: 1}}>{String.fromCharCode(65 + index)}.</Box>{optionText(option, index)}</Typography>)}</Box><Divider sx={{my: 2}}/><Stack direction="row" alignItems="center" justifyContent="space-between" gap={1}><Typography variant="body2" color="text.secondary">{question.orgao} · {question.cargo}</Typography><Button component={Link} to={`/questoes/${question.id}`} variant="outlined">Estudar questão</Button></Stack></CardContent></Card>)}</Stack>
         {cursor && <Button variant="outlined" sx={{mt: 3}} disabled={loading} onClick={() => void search(applied, cursor)}>Carregar mais questões</Button>}
       </Box>
     </Stack>

@@ -1,0 +1,13 @@
+export function clean(value: unknown, max?: number): string;
+export function canonical(value: unknown): string;
+export const taxonomyKeys: string[];
+export function emptyTaxonomy(): Record<string, string[]>;
+export function filterKeys(item: object, kind: 'paper' | 'question'): string[];
+export function requestedKeys(filters: unknown): string[];
+export function validPaper(paper: unknown): boolean;
+export function paperPublicationIssues(paper: unknown): string[];
+export function reviewWarnings(warnings: unknown): string[];
+export function questionPublicationIssues(question: unknown): string[];
+export function validQuestion(question: unknown, publishing: boolean): boolean;
+export function attemptQuestion(question: object): object;
+export function visibleAttempt(attempt: object): object;

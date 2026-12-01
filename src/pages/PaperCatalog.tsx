@@ -32,13 +32,72 @@ export function PaperCatalog() {
   </Container>;
 }
 
+function safeHttps(value?: string) {
+  if (!value) return undefined;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && !url.username && !url.password ? url : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function storedPdfLink(path: string | undefined, id: string, kind: 'exam' | 'answer') {
+  if (!path?.startsWith(`papers/${id}/${kind}-`)) return undefined;
+  try {return pdfUrl(path);}
+  catch {return undefined;}
+}
+
+function legacyAnswerLink(notes: string | undefined, source: URL | undefined) {
+  const match = /\bGabarito final oficial:\s*(https:\/\/[^\s<>"']+)/iu.exec(notes ?? '');
+  const url = safeHttps(match?.[1]?.replace(/[.,;)]+$/, ''));
+  return url && source && url.origin === source.origin ? url.href : undefined;
+}
+
+function PaperDetailPage({id}: {id: string}) {
+  const [paper, setPaper] = useState<Paper | null>(null);
+  const [error, setError] = useState('');
+  const [retry, setRetry] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    void getPaper(id).then(data => {
+      if (active) setPaper(data);
+    }).catch((cause: unknown) => {
+      if (active) setError(cause instanceof Error ? cause.message : 'Prova indisponível.');
+    });
+    return () => {active = false;};
+  }, [id, retry]);
+
+  if (!paper) return <Container maxWidth="md" sx={{py: 4}}>
+    {error ? <Alert severity="error" action={<Button color="inherit" onClick={() => {setError(''); setRetry(value => value + 1);}}>Tentar novamente</Button>}>{error}</Alert>
+      : <Alert severity="info">Carregando prova…</Alert>}
+  </Container>;
+
+  const source = safeHttps(paper.sourceUrl);
+  const examUrl = storedPdfLink(paper.pdfPath, paper.id, 'exam');
+  const answerUrl = storedPdfLink(paper.answerKeyPath, paper.id, 'answer') ?? legacyAnswerLink(paper.notes, source);
+
+  return <Container maxWidth="md" sx={{py: 4}}>
+    <Typography variant="h4" component="h1">{paper.title} ({paper.year})</Typography>
+    <Typography sx={{mt: 2}}>Banca: {paper.banca} · Concurso: {paper.concurso} · Órgão: {paper.orgao}</Typography>
+    <Typography>Tipo: {paper.tipo} · Cargo: {paper.cargo} · Escolaridade: {paper.escolaridade}</Typography>
+    <Typography>Matérias: {paper.materias.join(', ')}</Typography>
+    {paper.notes && <Typography sx={{mt: 2, overflowWrap: 'anywhere'}}>{paper.notes}</Typography>}
+    <Stack direction="row" gap={1} flexWrap="wrap" sx={{mt: 3, mb: 1}}>
+      {examUrl && <Button href={examUrl} target="_blank" rel="noopener noreferrer" variant="contained">Abrir PDF</Button>}
+      {answerUrl && <Button href={answerUrl} target="_blank" rel="noopener noreferrer" variant="outlined">Abrir gabarito oficial</Button>}
+      <Button component={Link} to={`/questoes?${new URLSearchParams({paperId: paper.id})}`}>Ver questões desta prova</Button>
+    </Stack>
+    {!examUrl && <Typography variant="body2" color="text.secondary">PDF da prova indisponível nesta página.</Typography>}
+    {!answerUrl && <Typography variant="body2" color="text.secondary">Gabarito oficial indisponível nesta página.</Typography>}
+    {source && <Box sx={{mt: 2}}><Button href={source.href} target="_blank" rel="noopener noreferrer">Abrir fonte original</Button></Box>}
+    {paper.attribution && <Box sx={{mt: 1}}>{paper.attribution}</Box>}
+  </Container>;
+}
+
 export function PaperDetails() {
   const {id = ''} = useParams();
-  const [paper, setPaper] = useState<Paper | null>(null);
-  const [url, setUrl] = useState('');
-  const [answerUrl, setAnswerUrl] = useState('');
-  const [error, setError] = useState('');
-  useEffect(() => {void getPaper(id).then(p => {setPaper(p); setUrl(pdfUrl(p.pdfPath)); if (p.answerKeyPath) setAnswerUrl(pdfUrl(p.answerKeyPath));}).catch(e => setError(e instanceof Error ? e.message : 'Prova indisponível.'));}, [id]);
-  return <Container maxWidth="md" sx={{py: 4}}>{error && <Alert severity="error">{error}</Alert>}{paper && <><Typography variant="h4" component="h1">{paper.title} ({paper.year})</Typography><Typography sx={{mt: 2}}>Banca: {paper.banca} · Concurso: {paper.concurso} · Órgão: {paper.orgao}</Typography><Typography>Tipo: {paper.tipo} · Cargo: {paper.cargo} · Escolaridade: {paper.escolaridade}</Typography><Typography>Matérias: {paper.materias.join(', ')}</Typography>{paper.notes && <Typography sx={{mt: 2}}>{paper.notes}</Typography>}<Stack direction="row" gap={1} flexWrap="wrap" sx={{my: 3}}>{url && <Button href={url} target="_blank" rel="noopener noreferrer" variant="contained">Abrir PDF</Button>}{answerUrl && <Button href={answerUrl} target="_blank" rel="noopener noreferrer">Abrir gabarito</Button>}<Button component={Link} to={`/questoes?paperId=${paper.id}`}>Ver questões desta prova</Button></Stack>{paper.sourceUrl && <Typography>Fonte: <a href={paper.sourceUrl} target="_blank" rel="noopener noreferrer">{paper.sourceUrl}</a></Typography>}{paper.attribution && <Box sx={{mt: 1}}>{paper.attribution}</Box>}</>}</Container>;
+  return <PaperDetailPage key={id} id={id}/>;
 }
 

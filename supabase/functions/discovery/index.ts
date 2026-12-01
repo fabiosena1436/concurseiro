@@ -50,7 +50,7 @@ const sha256 = async (value: string) => [...new Uint8Array(await crypto.subtle.d
 async function queue(url: string, title: string, origin: string, note = '', extra: Record<string, unknown> = {}) {
   const normalized = canonicalUrl(url, origin !== 'manual');
   if (!normalized) return false;
-  const row = {id: await sha256(normalized), url: normalized, title: clean(title) || 'Prova a identificar', year: new Date().getFullYear(), banca: 'A identificar', orgao: new URL(normalized).hostname, cargo: '', origin, note: clean(note, 500), discovered_by: origin, ...extra};
+  const row = {id: await sha256(normalized), url: normalized, title: clean(title) || 'Documento a identificar', year: null, banca: 'A identificar', orgao: '', cargo: '', origin, note: clean(note, 500), discovered_by: origin, ...extra};
   const {data, error} = await db().from('source_candidates').upsert(row, {onConflict: 'id', ignoreDuplicates: true}).select('id').maybeSingle();
   if (error) throw error;
   return !!data;
@@ -136,7 +136,7 @@ async function cron(request: Request) {
   }
 }
 
-const candidate = (row: Record<string, unknown>) => ({id: row.id, title: row.title, year: row.year, banca: row.banca, orgao: row.orgao, cargo: row.cargo, url: row.url, status: row.status, discoveredAt: row.discovered_at});
+const candidate = (row: Record<string, unknown>) => ({id: row.id, title: row.title, year: row.origin === 'manual' ? row.year : null, banca: row.banca, orgao: row.orgao, cargo: row.cargo, url: row.url, status: row.status, discoveredAt: row.discovered_at, paperId: row.paper_id, documentKind: row.document_kind});
 const inbox = (row: Record<string, unknown>) => ({id: String(row.id), fromId: row.from_id, chatId: row.chat_id, messageId: row.message_id, text: row.text, links: row.links, fileName: row.file_name, mimeType: row.mime_type, fileSize: row.file_size, receivedAt: row.received_at, status: row.status});
 
 async function adminAction(action: string, data: Record<string, unknown>, uid: string) {
@@ -185,8 +185,15 @@ async function adminAction(action: string, data: Record<string, unknown>, uid: s
   if (action === 'reviewSourceCandidate') {
     const id = clean(data.id, 100), status = clean(data.status, 20);
     if (!/^[a-f0-9]{64}$/.test(id) || !['pending', 'accepted', 'rejected'].includes(status)) throw new Error('Revisão inválida.');
-    const row = requireData(await client.from('source_candidates').update({status, reviewed_at: new Date().toISOString(), reviewed_by: uid}).eq('id', id).select('id').maybeSingle());
-    if (!row) throw new Error('Fonte não encontrada.');
+    if (status === 'accepted') {
+      const paperId = clean(data.paperId, 100);
+      if (!/^[A-Za-z0-9_-]{1,100}$/.test(paperId)) throw new Error('Salve a prova antes de aceitar a fonte.');
+      const linked = requireData(await client.rpc('link_catalog_source', {p_id: id, p_paper_id: paperId, p_user_id: uid}));
+      if (!linked) throw new Error('A fonte não corresponde à URL salva na prova ou já está vinculada a outra prova.');
+      return {id};
+    }
+    const row = requireData(await client.from('source_candidates').update({status, reviewed_at: new Date().toISOString(), reviewed_by: uid}).eq('id', id).is('paper_id', null).select('id').maybeSingle());
+    if (!row) throw new Error('Fonte não encontrada ou já vinculada a uma prova.');
     return {id};
   }
   if (action === 'runDiscoverySearch') {

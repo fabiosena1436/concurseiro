@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { getExam, saveResult } from '../services/firestoreService';
 import { useAuth } from '../hooks/useAuth';
-import { type Exam as ExamType, type UserAnswer } from '../types/exam';
+import type { Exam as ExamType } from '../types/exam';
 import { Loader } from '../components/common/Loader';
 import {
   Container,
@@ -24,9 +24,12 @@ import {
 
 export const Exam: React.FC = () => {
   const { id: examId } = useParams<{ id: string }>();
-  const navigate = useNavigate();
   const { user } = useAuth();
+  return <ExamView key={`${user?.uid ?? 'guest'}:${examId ?? ''}`} examId={examId} userId={user?.uid}/>;
+};
 
+function ExamView({examId, userId}: {examId?: string; userId?: string}) {
+  const navigate = useNavigate();
   const [exam, setExam] = useState<ExamType | null>(null);
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
   const [userAnswers, setUserAnswers] = useState<Record<string, number>>({});
@@ -38,29 +41,33 @@ export const Exam: React.FC = () => {
   const [timeLeft, setTimeLeft] = useState(3600); // 1 hora
   const [showFeedback, setShowFeedback] = useState(false);
   const [confirmFinish, setConfirmFinish] = useState(false);
+  const [attemptId, setAttemptId] = useState(() => crypto.randomUUID());
   const submittingRef = useRef(false);
-  const storageKey = `exam-progress:${user?.uid ?? 'guest'}:${examId ?? ''}`;
+  const storageKey = `exam-progress:${userId ?? 'guest'}:${examId ?? ''}`;
 
   useEffect(() => {
-    if (!user) return;
+    if (!userId) return;
     if (!examId) {
       void navigate('/');
       return;
     }
 
+    let active = true;
     const fetchExam = async () => {
       setIsLoading(true);
       setError(null);
       try {
         const examData = await getExam(examId);
+        if (!active) return;
         if (examData) {
           setExam(examData);
           try {
-            const saved = JSON.parse(localStorage.getItem(storageKey) || 'null') as { answers?: Record<string, number>; marked?: string[]; startedAt?: number } | null;
+            const saved = JSON.parse(localStorage.getItem(storageKey) || 'null') as { answers?: Record<string, number>; marked?: string[]; startedAt?: number; attemptId?: ReturnType<Crypto['randomUUID']> } | null;
             if (saved?.startedAt && Number.isFinite(saved.startedAt)) {
               setStartTime(saved.startedAt);
               setUserAnswers(saved.answers ?? {});
               setMarkedForReview(saved.marked ?? []);
+              if (saved.attemptId && /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(saved.attemptId)) setAttemptId(saved.attemptId);
             } else {
               setStartTime(Date.now());
             }
@@ -72,15 +79,18 @@ export const Exam: React.FC = () => {
           setError("Simulado não encontrado!");
         }
       } catch (err) {
-        console.error(err);
-        setError("Falha ao carregar o simulado.");
+        if (active) {
+          console.error(err);
+          setError("Falha ao carregar o simulado.");
+        }
       } finally {
-        setIsLoading(false);
+        if (active) setIsLoading(false);
       }
     };
 
     void fetchExam();
-  }, [examId, navigate, storageKey, user]);
+    return () => {active = false;};
+  }, [examId, navigate, storageKey, userId]);
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -90,8 +100,8 @@ export const Exam: React.FC = () => {
   }, [startTime]);
 
   useEffect(() => {
-    if (exam) localStorage.setItem(storageKey, JSON.stringify({ answers: userAnswers, marked: markedForReview, startedAt: startTime }));
-  }, [exam, storageKey, userAnswers, markedForReview, startTime]);
+    if (exam) localStorage.setItem(storageKey, JSON.stringify({ answers: userAnswers, marked: markedForReview, startedAt: startTime, attemptId }));
+  }, [exam, storageKey, userAnswers, markedForReview, startTime, attemptId]);
 
   const handleAnswerChange = (questionId: string, optionIndex: number) => {
     if (showFeedback) return;
@@ -125,24 +135,18 @@ export const Exam: React.FC = () => {
   };
 
   const handleFinishExam = async () => {
-    if (!exam || !user || submittingRef.current) return;
+    if (!exam || !userId || submittingRef.current) return;
 
     submittingRef.current = true;
     setIsSubmitting(true);
     const timeTaken = Math.floor((Date.now() - startTime) / 1000);
 
-    const answers: UserAnswer[] = exam.questions.map(q => {
-      const selectedAnswer = userAnswers[q.id];
-      return {
-        questionId: q.id,
-        selectedAnswer: selectedAnswer ?? null,
-        isCorrect: false,
-      };
-    });
+    const answers = exam.questions.map(q => ({questionId: q.id, selectedAnswer: userAnswers[q.id] ?? null}));
 
     try {
       const resultId = await saveResult({
         examId: exam.id,
+        attemptId,
         answers,
         timeTaken,
       });

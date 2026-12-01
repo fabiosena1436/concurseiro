@@ -1,13 +1,15 @@
 import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { auth } from '../services/firebase';
 import { signInWithEmailAndPassword } from 'firebase/auth';
 import { useAuth } from '../hooks/useAuth';
 import { Loader } from '../components/common/Loader';
 import { Container, Box, Typography, TextField, Button, Link as MuiLink } from '@mui/material';
+import { postAuthPath } from '../utils/postAuthPath';
 
 export const Login: React.FC = () => {
     const navigate = useNavigate();
+    const destination = postAuthPath(useLocation().state);
     const { user, loading } = useAuth();
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
@@ -15,10 +17,10 @@ export const Login: React.FC = () => {
     const [isSubmitting, setIsSubmitting] = useState(false);
 
     React.useEffect(() => {
-        if (!loading && user) {
-            void navigate('/dashboard');
+        if (!loading && user && !isSubmitting) {
+            void navigate(destination, {replace: true});
         }
-    }, [user, loading, navigate]);
+    }, [user, loading, navigate, destination, isSubmitting]);
 
     const handleLogin = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -26,7 +28,6 @@ export const Login: React.FC = () => {
         setError(null);
         try {
             await signInWithEmailAndPassword(auth, email, password);
-            void navigate('/dashboard');
         } catch (err) {
             if (err instanceof Error) {
               setError("Credenciais inválidas. Verifique seu e-mail e senha.");
@@ -62,6 +63,7 @@ export const Login: React.FC = () => {
                         id="email"
                         label="Seu e-mail"
                         name="email"
+                        type="email"
                         autoComplete="email"
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
@@ -94,7 +96,7 @@ export const Login: React.FC = () => {
                     </Button>
                     <Typography align="center">
                         Não tem uma conta?{' '}
-                        <MuiLink component={Link} to="/signup" variant="body2">
+                        <MuiLink component={Link} to="/signup" state={{returnTo: destination}} variant="body2">
                             Cadastre-se
                         </MuiLink>
                     </Typography>

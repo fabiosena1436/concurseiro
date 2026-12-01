@@ -1,15 +1,17 @@
 import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { auth, db } from '../services/firebase';
 import { createUserWithEmailAndPassword } from 'firebase/auth';
-import { doc, setDoc } from 'firebase/firestore';
+import { doc, runTransaction } from 'firebase/firestore';
 import { useAuth } from '../hooks/useAuth';
 import { Loader } from '../components/common/Loader';
-import { Container, Box, Typography, TextField, Button, Link as MuiLink } from '@mui/material';
+import { Alert, Container, Box, Typography, TextField, Button, Link as MuiLink } from '@mui/material';
+import { postAuthPath } from '../utils/postAuthPath';
 
 export const Signup: React.FC = () => {
     const navigate = useNavigate();
-    const { user, loading } = useAuth();
+    const destination = postAuthPath(useLocation().state);
+    const { user, userData, loading } = useAuth();
     const [name, setName] = useState('');
     const [socialName, setSocialName] = useState('');
     const [phone, setPhone] = useState('');
@@ -18,26 +20,29 @@ export const Signup: React.FC = () => {
     const [confirmPassword, setConfirmPassword] = useState('');
     const [error, setError] = useState<string | null>(null);
     const [isSubmitting, setIsSubmitting] = useState(false);
+    const needsProfile = Boolean(user && !userData);
 
     React.useEffect(() => {
-        if (!loading && user && !isSubmitting) {
-            void navigate('/dashboard');
+        if (!loading && user && userData && !isSubmitting) {
+            void navigate(destination, {replace: true});
         }
-    }, [user, loading, navigate, isSubmitting]);
+    }, [user, userData, loading, navigate, destination, isSubmitting]);
 
     const handleSignup = async (e: React.FormEvent) => {
         e.preventDefault();
-        if (password !== confirmPassword) {
+        if (!auth.currentUser && password !== confirmPassword) {
             setError("As senhas não coincidem.");
             return;
         }
         setIsSubmitting(true);
         setError(null);
         try {
-            const userCredential = await createUserWithEmailAndPassword(auth, email, password);
-            const firebaseUser = userCredential.user;
-            if (firebaseUser) {
-                await setDoc(doc(db, "users", firebaseUser.uid), {
+            const firebaseUser = auth.currentUser ?? (await createUserWithEmailAndPassword(auth, email, password)).user;
+            const profile = doc(db, 'users', firebaseUser.uid);
+            await runTransaction(db, async transaction => {
+                const existing = await transaction.get(profile);
+                if (existing.exists()) return;
+                transaction.set(profile, {
                     uid: firebaseUser.uid,
                     name,
                     socialName,
@@ -46,10 +51,12 @@ export const Signup: React.FC = () => {
                     generationCount: 0,
                     isUnlocked: false,
                 });
-            }
-            void navigate('/dashboard');
+            });
+            void navigate(destination, {replace: true});
         } catch (err: unknown) {
-            if (typeof err === 'object' && err !== null && 'code' in err) {
+            if (auth.currentUser) {
+                setError('A conta foi criada. O perfil ainda precisa ser salvo. Tente novamente.');
+            } else if (typeof err === 'object' && err !== null && 'code' in err) {
                 const firebaseError = err as { code: string };
                 if (firebaseError.code === 'auth/email-already-in-use') {
                     setError("Este e-mail já está em uso.");
@@ -82,8 +89,9 @@ export const Signup: React.FC = () => {
                 }}
             >
                 <Typography component="h1" variant="h5">
-                    Criar Conta
+                    {needsProfile ? 'Completar perfil' : 'Criar Conta'}
                 </Typography>
+                {needsProfile && <Alert severity="info" sx={{mt: 2}}>Preencha os dados do perfil para concluir seu cadastro.</Alert>}
                 <Box component="form" onSubmit={(e) => void handleSignup(e)} sx={{ mt: 1 }}>
                     <TextField
                         margin="normal"
@@ -118,13 +126,14 @@ export const Signup: React.FC = () => {
                         value={phone}
                         onChange={(e) => setPhone(e.target.value)}
                     />
-                    <TextField
+                    {!needsProfile && <><TextField
                         margin="normal"
                         required
                         fullWidth
                         id="email"
                         label="Seu e-mail"
                         name="email"
+                        type="email"
                         autoComplete="email"
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
@@ -152,7 +161,7 @@ export const Signup: React.FC = () => {
                         autoComplete="new-password"
                         value={confirmPassword}
                         onChange={(e) => setConfirmPassword(e.target.value)}
-                    />
+                    /></>}
                     {error && (
                         <Typography color="error" align="center">
                             {error}
@@ -165,11 +174,11 @@ export const Signup: React.FC = () => {
                         sx={{ mt: 3, mb: 2 }}
                         disabled={isSubmitting}
                     >
-                        {isSubmitting ? 'Criando...' : 'Criar Conta'}
+                        {isSubmitting ? 'Salvando...' : needsProfile ? 'Salvar perfil' : 'Criar Conta'}
                     </Button>
                     <Typography align="center">
                         Já tem uma conta?{' '}
-                        <MuiLink component={Link} to="/login" variant="body2">
+                        <MuiLink component={Link} to="/login" state={{returnTo: destination}} variant="body2">
                             Faça login
                         </MuiLink>
                     </Typography>

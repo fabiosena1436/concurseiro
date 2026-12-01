@@ -3,6 +3,7 @@ import {defineString} from "firebase-functions/params";
 import * as admin from "firebase-admin";
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import * as cors from "cors";
+import {createHash} from "node:crypto";
 import {AiProvider, AiProviderError, generateWithChatApi, isAiProvider} from "./aiProviders";
 export {catalogApi, catalogPdf} from './catalog';
 export {telegramWebhook, configureTelegramWebhook, telegramWebhookStatus, scheduledDiscovery} from './discovery';
@@ -435,8 +436,9 @@ export const submitExamResult = onRequest({ timeoutSeconds: 60 }, (request, resp
       return;
     }
     try {
-      const { examId, answers, timeTaken } = request.body?.data || {};
-      if (typeof examId !== 'string' || !Array.isArray(answers) || answers.length > 100 || !Number.isFinite(timeTaken) || timeTaken < 0) {
+      const { examId, attemptId, answers, timeTaken } = request.body?.data || {};
+      const validAttemptId = typeof attemptId === 'string' && /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(attemptId);
+      if (typeof examId !== 'string' || (attemptId !== undefined && !validAttemptId) || !Array.isArray(answers) || answers.length > 100 || !Number.isFinite(timeTaken) || timeTaken < 0) {
         response.status(400).send({ error: { message: 'Invalid result data' } });
         return;
       }
@@ -453,15 +455,28 @@ export const submitExamResult = onRequest({ timeoutSeconds: 60 }, (request, resp
         return { questionId: question.id, selectedAnswer, isCorrect: selectedAnswer === question.correctAnswer };
       });
       const score = Math.round((checkedAnswers.filter((answer: any) => answer.isCorrect).length / checkedAnswers.length) * 10000) / 100;
-      const result = await admin.firestore().collection('results').add({
+      const resultData = {
         userId: caller.uid,
         examId,
         answers: checkedAnswers,
         score,
         timeTaken: Math.min(Math.floor(timeTaken), 3600),
         completedAt: admin.firestore.FieldValue.serverTimestamp(),
+      };
+      const database = admin.firestore();
+      const results = database.collection('results');
+      if (!validAttemptId) {
+        const result = await results.add(resultData);
+        response.status(200).send({ data: { resultId: result.id } });
+        return;
+      }
+      const resultId = createHash('sha256').update(JSON.stringify([caller.uid, examId, attemptId.toLowerCase()])).digest('hex');
+      const result = results.doc(resultId);
+      await database.runTransaction(async transaction => {
+        const previous = await transaction.get(result);
+        if (!previous.exists) transaction.create(result, resultData);
       });
-      response.status(200).send({ data: { resultId: result.id } });
+      response.status(200).send({ data: { resultId } });
     } catch (error) {
       console.error('Failed to save exam result:', error);
       response.status(500).send({ error: { message: 'Could not save result' } });

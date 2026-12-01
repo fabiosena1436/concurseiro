@@ -25,13 +25,15 @@ export type Paper = {
 export type SourceCandidate = {
   id: string;
   title: string;
-  year: number;
+  year: number | null;
   banca: string;
   orgao: string;
   cargo: string;
   url: string;
   status: 'pending' | 'accepted' | 'rejected';
   discoveredAt: string;
+  paperId?: string | null;
+  documentKind?: 'exam' | 'answer_key' | 'notice' | 'unknown';
 };
 
 export type TelegramInboxItem = {
@@ -86,6 +88,7 @@ export type BankQuestion = {
 export type CatalogFilters = Partial<Pick<Paper, 'banca' | 'tipo' | 'orgao' | 'cargo' | 'escolaridade' | 'year'>> & { subject?: string; topic?: string; paperId?: string; search?: string };
 
 export type QuestionFacets = {bancas: string[]; materias: string[]; assuntos: string[]; orgaos: string[]; cargos: string[]; anos: string[]; escolaridades: string[]; tipos: string[]};
+export type PaperFacets = Omit<QuestionFacets, 'assuntos'>;
 
 export type Taxonomy = {bancas: string[]; concursos: string[]; orgaos: string[]; tipos: string[]; cargos: string[]; escolaridades: string[]; materias: string[]; assuntos: string[]};
 

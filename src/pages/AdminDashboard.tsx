@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Container, Typography, Box, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Paper, Button, Switch, CircularProgress, Alert, Tabs, Tab, TextField, Dialog, DialogTitle, DialogContent, DialogContentText, DialogActions, IconButton, FormControl, InputLabel, Select, MenuItem } from '@mui/material';
 import DeleteIcon from '@mui/icons-material/Delete';
 import { getAllUsers, toggleUserUnlockStatus, getAllMessages, replySupportMessage, markMessageAsReadByAdmin, deleteSupportMessage } from '../services/firestoreService';
@@ -54,21 +55,13 @@ export const AdminDashboard: React.FC = () => {
       ]);
       setUsers(fetchedUsers);
       setMessages(fetchedMessages);
-      
-      if (tabIndex === 1) {
-        fetchedMessages.forEach(msg => {
-          if (!msg.isReadByAdmin && msg.id) {
-            void markMessageAsReadByAdmin(msg.id);
-          }
-        });
-      }
     } catch (err) {
       console.error(err);
       setError("Erro ao carregar dados.");
     } finally {
       setLoading(false);
     }
-  }, [tabIndex]);
+  }, []);
 
   useEffect(() => {
     void fetchData();
@@ -108,11 +101,21 @@ export const AdminDashboard: React.FC = () => {
     }
   };
 
+  const openThread = async (userId: string, expanded: boolean) => {
+    setExpandedThreads(current => ({...current, [userId]: !expanded}));
+    if (expanded) return;
+    const unread = messages.flatMap(item => item.userId === userId && item.id && !item.isReadByAdmin ? [item.id] : []);
+    const results = await Promise.allSettled(unread.map(markMessageAsReadByAdmin));
+    const confirmed = new Set(unread.filter((_, index) => results[index].status === 'fulfilled'));
+    if (confirmed.size) setMessages(current => current.map(item => item.id && confirmed.has(item.id) ? {...item, isReadByAdmin: true} : item));
+    if (confirmed.size !== unread.length) setError('Algumas mensagens desta conversa não puderam ser marcadas como lidas.');
+  };
+
   const handleDeleteUser = (uid: string) => {
     setConfirmDialog({
       open: true,
-      title: 'Excluir Usuário',
-      message: 'Tem certeza que deseja excluir permanentemente este usuário? Esta ação não pode ser desfeita.',
+      title: 'Excluir conta',
+      message: 'Esta ação remove o login e o perfil. Treinos, resultados e mensagens estão em outros registros e podem continuar armazenados.',
       onConfirm: () => { void (async () => {
         handleCloseConfirm();
         try {
@@ -240,8 +243,9 @@ export const AdminDashboard: React.FC = () => {
       <Tabs value={tabIndex} onChange={(_, newValue) => setTabIndex(newValue as number)} sx={{ mb: 3 }}>
         <Tab label="Usuários" />
         <Tab label="Mensagens" />
-        <Tab label="IA" />
+        <Tab label="IA do simulador" />
       </Tabs>
+      <Button component={Link} to="/admin/acervo" sx={{mb: 2}}>Central do acervo</Button>
 
       {tabIndex === 0 && (
         <TableContainer component={Paper} sx={{ overflowX: 'auto' }}>
@@ -251,8 +255,8 @@ export const AdminDashboard: React.FC = () => {
                 <TableCell>Nome</TableCell>
                 <TableCell>E-mail</TableCell>
                 <TableCell>Telefone</TableCell>
-                <TableCell align="center">Gerações</TableCell>
-                <TableCell align="center">Ativo (Pago)</TableCell>
+                <TableCell align="center">Gerações do simulador legado</TableCell>
+                <TableCell align="center">Desbloqueio manual</TableCell>
                 <TableCell align="center">Ações</TableCell>
               </TableRow>
             </TableHead>
@@ -295,7 +299,7 @@ export const AdminDashboard: React.FC = () => {
 
       {tabIndex === 2 && (
         <Paper sx={{ p: 3, maxWidth: 680 }}>
-          <Typography variant="h6" gutterBottom>Provedor de questões</Typography>
+          <Typography variant="h6" gutterBottom>Provedor do simulador legado</Typography>
           <Typography color="text.secondary" sx={{ mb: 2 }}>
             A troca é manual. Quando a API ativa responder que a cota acabou, o aviso aparece aqui; a geração do estudante é devolvida.
           </Typography>
@@ -323,9 +327,7 @@ export const AdminDashboard: React.FC = () => {
               const latestMsg = thread[thread.length - 1];
               const isExpanded = expandedThreads[latestMsg.userId] || false;
               
-              const toggleThread = (userId: string) => {
-                setExpandedThreads(prev => ({ ...prev, [userId]: !prev[userId] }));
-              };
+              const unreadCount = messages.filter(item => item.userId === latestMsg.userId && !item.isReadByAdmin).length;
 
               return (
                 <Paper key={latestMsg.userId} sx={{ mb: 4, bgcolor: '#f8f9fa', overflow: 'hidden' }}>
@@ -339,8 +341,8 @@ export const AdminDashboard: React.FC = () => {
                       </Typography>
                     </Box>
                     <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
-                      <Button onClick={() => toggleThread(latestMsg.userId)} aria-expanded={isExpanded} aria-controls={`thread-${latestMsg.userId}`}>
-                        {isExpanded ? "Minimizar" : "Abrir"}
+                      <Button onClick={() => void openThread(latestMsg.userId, isExpanded)} aria-expanded={isExpanded} aria-controls={`thread-${latestMsg.userId}`}>
+                        {isExpanded ? 'Minimizar' : unreadCount ? `Abrir (${unreadCount} não lidas)` : 'Abrir'}
                       </Button>
                       <Button variant="outlined" color="error" size="small" onClick={() => handleDeleteConversation(latestMsg.userId)}>
                         Apagar Conversa

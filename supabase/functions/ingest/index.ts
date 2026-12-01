@@ -98,7 +98,7 @@ async function extractText(bytes: Uint8Array) {
   } finally {await loading.destroy();}
 }
 
-async function startJob(client: ReturnType<typeof db>, candidate: Data) {
+async function startJob(client: ReturnType<typeof db>, candidate: Data, leaseUntil: string) {
   const bytes = await downloadPdf(candidate.url);
   const text = await extractText(bytes);
   const chunks = questionChunks(text);
@@ -106,43 +106,54 @@ async function startJob(client: ReturnType<typeof db>, candidate: Data) {
   const pdfPath = `papers/${paperId}/exam-${crypto.randomUUID()}.pdf`;
   checked(await client.storage.from('catalog-pdfs').upload(pdfPath, bytes, {contentType: 'application/pdf', upsert: false}));
   const title = clean(candidate.title, 200) || 'Prova a identificar';
-  const year = Number.isInteger(candidate.year) && candidate.year >= 1900 && candidate.year <= new Date().getFullYear() + 1 ? candidate.year : new Date().getFullYear();
+  const year = candidate.origin === 'manual' && Number.isInteger(candidate.year) && candidate.year >= 1900 && candidate.year <= new Date().getFullYear() + 1 ? candidate.year : 0;
   const paper = {id: paperId, title, year, banca: clean(candidate.banca) || 'A confirmar', concurso: title, orgao: clean(candidate.orgao) && !String(candidate.orgao).includes('.') ? clean(candidate.orgao) : 'A confirmar', tipo: 'Concurso público', cargo: clean(candidate.cargo) || 'A confirmar', escolaridade: 'A confirmar', materias: ['A confirmar'], pdfPath, sourceUrl: candidate.url, attribution: `Fonte: ${new URL(candidate.url).hostname}`, notes: 'Importação automática. Confira ano, dados da prova, gabarito, questões e direitos antes de publicar.', rightsConfirmed: false, status: 'draft', createdAt: now(), updatedAt: now()};
-  checked(await client.from('catalog_papers').insert({id: paperId, data: paper, status: 'draft', identity_key: await hash(candidate.url), filter_keys: filterKeys(paper, 'paper')}));
   const job = {id: candidate.id, paper_id: paperId, title, url: candidate.url, chunks, status: 'extracting', next_chunk: 0, question_count: 0, updated_at: now()};
-  checked(await client.from('ingest_jobs').insert(job));
+  try {
+    checked(await client.rpc('register_catalog_ingest_job', {p_source_id: candidate.id, p_lease_until: leaseUntil, p_paper: paper, p_identity: await hash(candidate.url), p_filter_keys: filterKeys(paper, 'paper'), p_chunks: chunks}));
+  } catch (error) {
+    const stored = await client.from('catalog_papers').select('id').eq('id', paperId).maybeSingle();
+    if (!stored.error && !stored.data) await client.storage.from('catalog-pdfs').remove([pdfPath]);
+    if (stored.data) {
+      const saved = await client.from('ingest_jobs').select('*').eq('id', candidate.id).eq('paper_id', paperId).maybeSingle();
+      if (saved.data) return saved.data;
+    }
+    throw error;
+  }
   return job;
 }
 
-async function processChunk(client: ReturnType<typeof db>, job: Data) {
+async function processChunk(client: ReturnType<typeof db>, job: Data, leaseUntil: string) {
   const chunks = job.chunks as string[];
   const index = Number(job.next_chunk);
   if (!Array.isArray(chunks) || typeof chunks[index] !== 'string') throw new Error('Bloco de prova indisponível.');
   const raw = chunks[index];
   const prompt = `Extraia questões desta prova para rascunhos privados. Preserve literalmente enunciados e alternativas; não resuma nem reescreva. Não invente gabarito ou justificativa. Ignore cabeçalhos, números de página e o texto base como questão. Para cada questão forneça number, sourceText (questão original completa), text (enunciado sem alternativas), options (A a E, sem trocar ordem), format (multiple ou true_false), subject, topic e warnings (imagem, fórmula, tabela, trecho ilegível ou dúvida). Se houver texto base, não o misture às alternativas. Extraia paper (banca, concurso, orgao, cargo, escolaridade, materias, year) da capa apenas quando explícito. JSON {"paper":{},"questions":[...]}. Texto:\n${raw}`;
-  const {data, provider} = await aiJsonWithFallback(prompt);
   const expected = [...raw.matchAll(/(?:^|\n)\s*Quest(?:ã|a)o\s*(\d{1,3})\b/gim)].map(match => Number(match[1]));
-  if (!Array.isArray(data?.questions) || data.questions.length !== expected.length || expected.length > 4) throw new Error('A IA não extraiu todas as questões deste bloco.');
-  const actual = data.questions.map((item: Data) => Number(item.number));
-  if (actual.some((number: number, itemIndex: number) => number !== expected[itemIndex])) throw new Error('A numeração extraída não coincide com a prova.');
-  const paperRow = checked(await client.from('catalog_papers').select('data').eq('id', job.paper_id).single()) as Data;
+  if (!expected.length || expected.length > 4) throw new Error('O bloco não contém uma sequência válida de questões.');
+  const {data, provider} = await aiJsonWithFallback(prompt, undefined, value => Array.isArray(value?.questions) && value.questions.length === expected.length
+    && value.questions.every((item: Data, itemIndex: number) => item && Number(item.number) === expected[itemIndex] && !!clean(item.text) && Array.isArray(item.options)));
+  const held = checked(await client.from('ingest_control').select('id').eq('id', true).eq('lease_until', leaseUntil).gt('lease_until', now()).maybeSingle());
+  if (!held) throw new Error('O prazo deste processamento expirou.');
+  const paperRow = checked(await client.from('catalog_papers').select('data,status,updated_at').eq('id', job.paper_id).single()) as Data;
   let paper = paperRow.data;
-  if (index === 0 && data.paper && typeof data.paper === 'object' && !Array.isArray(data.paper)) {
+  if (paperRow.status === 'draft' && index === 0 && data.paper && typeof data.paper === 'object' && !Array.isArray(data.paper)) {
     const inferred = data.paper as Data;
     const changes: Data = {};
     for (const field of ['banca', 'concurso', 'orgao', 'cargo', 'escolaridade']) {
       const value = clean(inferred[field]);
-      if (value && (!paper[field] || /^A (confirmar|identificar)$/i.test(paper[field]) || field === 'concurso')) changes[field] = value;
+      if (value && (!paper[field] || /^A (confirmar|identificar)$/i.test(paper[field]))) changes[field] = value;
     }
-    if (Array.isArray(inferred.materias)) {
+    if (Array.isArray(inferred.materias) && (!paper.materias?.length || paper.materias.every((value: string) => /^A (confirmar|identificar)$/i.test(value)))) {
       const materias = inferred.materias.map((value: unknown) => clean(value)).filter(Boolean).slice(0, 5);
       if (materias.length) changes.materias = materias;
     }
     const year = Number(inferred.year);
-    if (Number.isInteger(year) && year >= 1900 && year <= new Date().getFullYear() + 1) changes.year = year;
+    if (!(paper.year >= 1900) && Number.isInteger(year) && year >= 1900 && year <= new Date().getFullYear() + 1) changes.year = year;
     if (Object.keys(changes).length) {
-      paper = {...paper, ...changes, updatedAt: now()};
-      checked(await client.from('catalog_papers').update({data: paper, filter_keys: filterKeys(paper, 'paper'), updated_at: now()}).eq('id', job.paper_id));
+      const updated = {...paper, ...changes, updatedAt: now()};
+      const saved = checked(await client.from('catalog_papers').update({data: updated, filter_keys: filterKeys(updated, 'paper'), updated_at: updated.updatedAt}).eq('id', job.paper_id).eq('status', 'draft').eq('updated_at', paperRow.updated_at).select('data').maybeSingle()) as Data | null;
+      paper = saved?.data ?? (checked(await client.from('catalog_papers').select('data').eq('id', job.paper_id).single()) as Data).data;
     }
   }
   const contextText = /Texto base para as questões[^:]*:\n([\s\S]*?)(?=\n\s*Quest(?:ã|a)o\s*\d+)/i.exec(raw)?.[1]?.trim().slice(0, 10000) ?? '';
@@ -160,13 +171,7 @@ async function processChunk(client: ReturnType<typeof db>, job: Data) {
   const countResult = await client.from('catalog_questions').select('id', {count: 'exact', head: true}).eq('paper_id', job.paper_id);
   if (countResult.error) throw countResult.error;
   const nextChunk = index + 1;
-  const ready = nextChunk >= chunks.length;
-  checked(await client.from('ingest_jobs').update({next_chunk: nextChunk, question_count: countResult.count ?? 0, provider, status: ready ? 'ready' : 'extracting', updated_at: now()}).eq('id', job.id));
-  if (ready) {
-    const control = checked(await client.from('ingest_control').select('*').eq('id', true).single()) as Data;
-    const completed = control.completed_in_cycle + 1;
-    checked(await client.from('ingest_control').update({completed_in_cycle: completed, phase: completed >= control.max_papers_per_cycle ? 'awaiting_review' : 'running', updated_at: now()}).eq('id', true));
-  }
+  const ready = checked(await client.rpc('advance_catalog_ingest_job', {p_id: job.id, p_lease_until: leaseUntil, p_block: index, p_count: countResult.count ?? 0, p_provider: provider}));
   return {paperId: job.paper_id, chunk: nextChunk, totalChunks: chunks.length, questions: countResult.count ?? 0, provider, ready};
 }
 
@@ -175,37 +180,38 @@ async function work() {
   const control = checked(await client.from('ingest_control').select('*').eq('id', true).single()) as Data;
   if (!control.enabled || control.phase !== 'running') return {skipped: control.phase};
   const time = now();
-  const claim = checked(await client.from('ingest_control').update({lease_until: new Date(Date.now() + 180000).toISOString(), last_run_at: time}).eq('id', true).eq('phase', 'running').or(`lease_until.is.null,lease_until.lt.${time}`).select().maybeSingle()) as Data | null;
+  const leaseUntil = new Date(Date.now() + 180000).toISOString();
+  const claim = checked(await client.from('ingest_control').update({lease_until: leaseUntil, last_run_at: time}).eq('id', true).eq('enabled', true).eq('phase', 'running').or(`lease_until.is.null,lease_until.lt.${time}`).select().maybeSingle()) as Data | null;
   if (!claim) return {skipped: 'busy'};
   try {
     let job = checked(await client.from('ingest_jobs').select('*').eq('status', 'extracting').order('created_at').limit(1).maybeSingle()) as Data | null;
     if (!job) {
-      const candidates = checked(await client.from('source_candidates').select('*').eq('status', 'pending').order('discovered_at').limit(100)) as Data[];
-      const jobs = checked(await client.from('ingest_jobs').select('id').in('id', candidates.map(candidate => candidate.id).length ? candidates.map(candidate => candidate.id) : ['none'])) as Data[];
-      const used = new Set(jobs.map(item => item.id));
-      const candidate = candidates.find(item => !used.has(item.id) && officialPdf(item.url) && !/gabarito|resultado|edital/i.test(`${item.title} ${item.url}`));
+      const candidate = checked(await client.rpc('next_catalog_ingest_source').maybeSingle()) as Data | null;
       if (!candidate) {
         const ready = checked(await client.from('ingest_jobs').select('id').eq('status', 'ready').limit(1)) as Data[];
-        if (ready.length) checked(await client.from('ingest_control').update({phase: 'awaiting_review', updated_at: now()}).eq('id', true));
+        if (ready.length) checked(await client.from('ingest_control').update({phase: 'awaiting_review', updated_at: now()}).eq('id', true).eq('phase', 'running').eq('lease_until', leaseUntil));
         return {skipped: ready.length ? 'awaiting-review' : 'no-official-pdf'};
       }
-      try {job = await startJob(client, candidate);}
+      try {job = await startJob(client, candidate, leaseUntil);}
       catch (cause) {
         const issue = clean(cause instanceof Error ? cause.message : String(cause), 500);
         const skipped = /Somente PDFs HTTPS|PDF maior|não contém um PDF válido|não apresenta entre|mais de 100 páginas|acima do limite|grande demais|Redirecionamento para fonte não autorizada/i.test(issue);
-        checked(await client.from('ingest_jobs').upsert({id: candidate.id, title: candidate.title, url: candidate.url, status: skipped ? 'skipped' : 'failed', issue, updated_at: now()}, {onConflict: 'id'}));
+        checked(await client.from('ingest_jobs').upsert({id: candidate.id, title: candidate.title, url: candidate.url, status: skipped ? 'skipped' : 'failed', issue, updated_at: now()}, {onConflict: 'id', ignoreDuplicates: true}));
         return {skipped: skipped ? 'invalid-pdf' : 'source-failed', source: candidate.id};
       }
     }
-    try {return await processChunk(client, job);}
+    try {return await processChunk(client, job, leaseUntil);}
     catch (cause) {
       const quota = typeof cause === 'object' && cause !== null && 'quotaExhausted' in cause && cause.quotaExhausted === true;
       const issue = clean(cause instanceof Error ? cause.message : String(cause), 500);
-      checked(await client.from('ingest_jobs').update({status: quota ? 'quota' : 'failed', issue, updated_at: now()}).eq('id', job.id));
-      checked(await client.from('ingest_control').update({phase: quota ? 'awaiting_review' : 'running', last_error: issue, updated_at: now()}).eq('id', true));
+      const held = checked(await client.from('ingest_control').select('id').eq('id', true).eq('lease_until', leaseUntil).gt('lease_until', now()).maybeSingle());
+      if (held) {
+        checked(await client.from('ingest_jobs').update({status: quota ? 'quota' : 'failed', issue, updated_at: now()}).eq('id', job.id).eq('status', 'extracting').eq('next_chunk', job.next_chunk));
+        checked(await client.from('ingest_control').update({phase: quota ? 'awaiting_review' : 'running', last_error: issue, updated_at: now()}).eq('id', true).eq('phase', 'running').eq('lease_until', leaseUntil));
+      }
       return {error: issue, quotaExhausted: quota};
     }
-  } finally {await client.from('ingest_control').update({lease_until: null}).eq('id', true);}
+  } finally {await client.from('ingest_control').update({lease_until: null}).eq('id', true).eq('lease_until', leaseUntil);}
 }
 
 async function adminAction(action: string, input: Data) {
@@ -239,17 +245,7 @@ async function adminAction(action: string, input: Data) {
     return {id};
   }
   if (action === 'resume') {
-    const ready = checked(await client.from('ingest_jobs').select('paper_id').eq('status', 'ready')) as Data[];
-    if (ready.length) {
-      const papers = checked(await client.from('catalog_papers').select('id,status').in('id', ready.map(job => job.paper_id))) as Data[];
-      if (papers.length !== ready.length || papers.some(paper => paper.status !== 'published')) throw new Error('Publique ou descarte todos os lotes prontos antes de iniciar outra rodada.');
-      const questions = checked(await client.from('catalog_questions').select('paper_id,status').in('paper_id', ready.map(job => job.paper_id))) as Data[];
-      if (questions.some(question => question.status === 'draft') || ready.some(job => !questions.some(question => question.paper_id === job.paper_id && question.status === 'published'))) {
-        throw new Error('Publique ou arquive as questões de cada lote antes de iniciar outra rodada.');
-      }
-    }
-    checked(await client.from('ingest_jobs').update({status: 'extracting', issue: ''}).eq('status', 'quota'));
-    checked(await client.from('ingest_control').update({enabled: true, phase: 'running', completed_in_cycle: 0, last_error: '', updated_at: now()}).eq('id', true));
+    checked(await client.rpc('resume_catalog_ingest'));
     return {phase: 'running'};
   }
   if (action === 'runOnce') return work();

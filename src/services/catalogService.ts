@@ -1,5 +1,5 @@
 import {auth} from './firebase';
-import type {BankAttempt, BankAttemptSummary, BankQuestion, CatalogFilters, DiscoverySettings, Paper, QuestionFacets, SourceCandidate, Taxonomy, TelegramInboxItem} from '../types/catalog';
+import type {BankAttempt, BankAttemptSummary, BankQuestion, CatalogFilters, DiscoverySettings, Paper, PaperFacets, QuestionFacets, SourceCandidate, Taxonomy, TelegramInboxItem} from '../types/catalog';
 
 const endpoint = import.meta.env.VITE_CATALOG_ENDPOINT || 'https://vgykwicsfguwlxztmiqp.supabase.co/functions/v1/catalog';
 const discoveryEndpoint = import.meta.env.VITE_DISCOVERY_ENDPOINT || 'https://vgykwicsfguwlxztmiqp.supabase.co/functions/v1/discovery';
@@ -51,10 +51,12 @@ export const listQuestions = (filters: CatalogFilters = {}, cursor?: string, sta
 export const getPaper = (id: string) => catalogCall<Paper>('getPaper', {id});
 export const getQuestion = (id: string) => catalogCall<BankQuestion>('getQuestion', {id});
 export const studyHint = (questionId: string, message: string) => catalogCall<{hint: string}>('studyHint', {questionId, message});
-export const savePaper = (paper: Paper) => catalogCall<{id: string}>('savePaper', {id: paper.id, paper});
+export const savePaper = (paper: Paper) => catalogCall<{id: string; updatedAt?: string}>('savePaper', {id: paper.id, paper});
 export const deletePaper = (id: string) => catalogCall<{id: string}>('deletePaper', {id});
 export const saveQuestion = (question: BankQuestion) => catalogCall<{id: string; version: number}>('saveQuestion', {id: question.id, question});
-export const deleteQuestion = (id: string) => catalogCall<{id: string}>('deleteQuestion', {id});
+export const publishReviewedQuestions = (paperId: string, questions: Array<Pick<BankQuestion, 'id' | 'version'>>) =>
+  catalogCall<{published: number}>('publishReviewedQuestions', {paperId, questions});
+export const deleteQuestion = (id: string, version?: number) => catalogCall<{id: string}>('deleteQuestion', {id, version});
 export type PaperSuggestion = Partial<Pick<Paper, 'title' | 'year' | 'banca' | 'concurso' | 'orgao' | 'tipo' | 'cargo' | 'escolaridade' | 'materias'>>;
 export const importDrafts = (paperId: string, raw: string) => catalogCall<{drafts: BankQuestion[]; paper?: PaperSuggestion | null; provider?: string}>('importDrafts', {paperId, raw});
 export const suggestExplanations = (paperId: string, questionIds: string[]) => catalogCall<{suggestions: Array<{id: string; explanation: string; warning: string}>; provider: string}>('suggestExplanations', {paperId, questionIds});
@@ -63,11 +65,12 @@ export const startAttempt = (questionIds: string[]) => catalogCall<{id: string}>
 export const startFilteredAttempt = (filters: CatalogFilters, quantity: number) => catalogCall<{id: string}>('startFilteredAttempt', {filters, quantity});
 export const countQuestions = (filters: CatalogFilters) => catalogCall<{count: number}>('countQuestions', {filters});
 export const getQuestionFacets = () => catalogCall<QuestionFacets>('questionFacets');
+export const getPaperFacets = () => catalogCall<PaperFacets>('paperFacets');
 export const adminStats = () => catalogCall<{paperDrafts: number; papersPublished: number; questionDrafts: number; questionsPublished: number; questionsArchived: number}>('adminStats');
 export const getTaxonomy = () => catalogCall<Taxonomy>('getTaxonomy');
 export const importSourceCandidates = (items: Array<Pick<SourceCandidate, 'title' | 'year' | 'banca' | 'orgao' | 'cargo' | 'url'>>) => discoveryCall<{added: number; existing: number}>('importSourceCandidates', {items});
 export const listSourceCandidates = (cursor?: string) => discoveryCall<Page<SourceCandidate>>('listSourceCandidates', {cursor});
-export const reviewSourceCandidate = (id: string, status: SourceCandidate['status']) => discoveryCall<{id: string}>('reviewSourceCandidate', {id, status});
+export const reviewSourceCandidate = (id: string, status: SourceCandidate['status'], paperId?: string) => discoveryCall<{id: string}>('reviewSourceCandidate', {id, status, paperId});
 export const getDiscoverySettings = () => discoveryCall<DiscoverySettings>('getDiscoverySettings');
 export const saveDiscoverySettings = (enabled: boolean, terms: string[]) => discoveryCall<DiscoverySettings>('saveDiscoverySettings', {enabled, terms});
 export const runDiscoverySearch = (term: string) => discoveryCall<{added: number; found: number}>('runDiscoverySearch', {term});
@@ -79,18 +82,18 @@ async function telegramAdminCall<T>(functionName: 'configureTelegramWebhook' | '
 }
 export const configureTelegramWebhook = () => telegramAdminCall<{connected: boolean}>('configureTelegramWebhook');
 export const getTelegramWebhookStatus = () => telegramAdminCall<TelegramWebhookStatus>('telegramWebhookStatus');
-export type IngestJob = {id: string; paperId: string | null; paperStatus: string; title: string; url: string; status: 'extracting' | 'ready' | 'quota' | 'skipped' | 'failed' | 'rejected'; processedBlocks: number; questionCount: number; provider: string; issue: string; createdAt: string};
+export type IngestJob = {id: string; paperId: string | null; paperStatus: string; title: string; url: string; status: 'extracting' | 'ready' | 'reviewed' | 'quota' | 'skipped' | 'failed' | 'rejected'; processedBlocks: number; questionCount: number; provider: string; issue: string; createdAt: string};
 export type IngestStatus = {enabled: boolean; phase: 'running' | 'awaiting_review' | 'paused'; completedInCycle: number; maxPapersPerCycle: number; lastRunAt: string | null; lastError: string; jobs: IngestJob[]};
 export const getIngestStatus = () => ingestCall<IngestStatus>('status');
 export const pauseIngest = () => ingestCall<{phase: string}>('pause');
 export const resumeIngest = () => ingestCall<{phase: string}>('resume');
-export const runIngestOnce = () => ingestCall<Record<string, unknown>>('runOnce');
+export const runIngestOnce = () => ingestCall<{skipped?: string; error?: string; chunk?: number; totalChunks?: number; ready?: boolean}>('runOnce');
 export const rejectIngestJob = (id: string) => ingestCall<{id: string}>('reject', {id});
 export const retryIngestJob = (id: string) => ingestCall<{id: string}>('retry', {id});
 export const saveTaxonomy = (taxonomy: Taxonomy) => catalogCall<Taxonomy>('saveTaxonomy', {taxonomy});
 export const getAttempt = (id: string) => catalogCall<BankAttempt>('getAttempt', {id});
-export const saveAttempt = (id: string, answers: Record<string, number>) => catalogCall<{saved: boolean}>('saveAttempt', {id, answers});
-export const finishAttempt = (id: string, answers: Record<string, number>) => catalogCall<{score: number}>('finishAttempt', {id, answers});
+export const saveAttempt = (id: string, answers: Record<string, number>, expected?: Record<string, number | null>) => catalogCall<{saved: boolean; answers?: Record<string, number>}>('saveAttempt', {id, answers, expected});
+export const finishAttempt = (id: string, answers: Record<string, number>, expected?: Record<string, number | null>) => catalogCall<{score: number}>('finishAttempt', {id, answers, expected});
 export const listAttempts = (cursor?: string) => catalogCall<Page<BankAttemptSummary>>('listAttempts', {cursor});
 
 export async function uploadPdf(paperId: string, file: File, name: 'exam' | 'answer'): Promise<string> {
@@ -107,10 +110,13 @@ export const pdfUrl = (path: string) => {
   return `${endpoint}?id=${encodeURIComponent(match[1])}&kind=${match[2]}`;
 };
 
-export async function downloadPaperPdf(paper: Paper): Promise<File> {
+export async function downloadPaperPdf(paper: Paper, kind: 'exam' | 'answer' = 'exam'): Promise<File> {
+  const path = kind === 'exam' ? paper.pdfPath : paper.answerKeyPath;
+  if (!path) throw new Error('Este PDF ainda não foi anexado.');
   const token = await auth.currentUser?.getIdToken();
   if (!token) throw new Error('Entre na conta de administrador.');
-  const response = await fetch(pdfUrl(paper.pdfPath), {headers: {Authorization: `Bearer ${token}`}});
+  const response = await fetch(pdfUrl(path), {headers: {Authorization: `Bearer ${token}`}});
   if (!response.ok) throw new Error('Não foi possível abrir o PDF salvo. Tente novamente.');
-  return new File([await response.blob()], `${paper.title}.pdf`, {type: 'application/pdf'});
+  const name = kind === 'exam' ? paper.title : `${paper.title} - gabarito`;
+  return new File([await response.blob()], `${name}.pdf`, {type: 'application/pdf'});
 }
