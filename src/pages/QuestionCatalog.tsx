@@ -1,5 +1,5 @@
 import {useEffect, useRef, useState} from 'react';
-import {Link, useNavigate, useSearchParams, useParams} from 'react-router-dom';
+import {Link, useLocation, useNavigate, useSearchParams, useParams} from 'react-router-dom';
 import {Alert, Box, Button, Card, CardContent, Container, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, FormControlLabel, Radio, RadioGroup, Stack, TextField, Typography} from '@mui/material';
 import {UnsavedAnswersDialog} from '../components/common/UnsavedAnswersDialog';
 import {countQuestions, finishAttempt, getAttempt, getQuestion, listAttempts, listQuestions, saveAttempt, startFilteredAttempt, studyHint} from '../services/catalogService';
@@ -55,6 +55,8 @@ function BankQuestionDetailsView({id}: {id: string}) {
 
 function StudyAssistant({questionId}: {questionId: string}) {
   const {user} = useAuth();
+  const location = useLocation();
+  const returnTo = `${location.pathname}${location.search}${location.hash}`;
   const [message, setMessage] = useState('');
   const [hint, setHint] = useState('');
   const [error, setError] = useState('');
@@ -63,7 +65,7 @@ function StudyAssistant({questionId}: {questionId: string}) {
     setBusy(true); setError('');
     try {setHint((await studyHint(questionId, message)).hint);} catch (e) {setError(e instanceof Error ? e.message : String(e));} finally {setBusy(false);}
   };
-  return <Card variant="outlined" sx={{mt: 3, bgcolor: '#f4faf7'}}><CardContent><Typography variant="h6" fontWeight={700}>Assistente de estudo</Typography><Typography variant="body2" color="text.secondary" sx={{mb: 2}}>Peça uma dica para raciocinar antes de conferir o gabarito. Até 20 dicas por dia por conta.</Typography><TextField label="Em que parte você travou?" value={message} onChange={e => setMessage(e.target.value.slice(0, 500))} fullWidth multiline minRows={2}/><Button sx={{mt: 2}} variant="outlined" disabled={busy || !user} onClick={() => void ask()}>{busy ? 'Pensando...' : 'Pedir dica'}</Button>{!user && <Button component={Link} to="/login" sx={{mt: 2}}>Entrar para usar</Button>}{error && <Alert severity="error" sx={{mt: 2}}>{error}</Alert>}{hint && <Alert severity="info" sx={{mt: 2}}>{hint}</Alert>}</CardContent></Card>;
+  return <Card variant="outlined" sx={{mt: 3, bgcolor: '#f4faf7'}}><CardContent><Typography variant="h6" fontWeight={700}>Assistente de estudo</Typography><Typography variant="body2" color="text.secondary" sx={{mb: 2}}>Peça uma dica para raciocinar antes de conferir o gabarito. Até 20 dicas por dia por conta.</Typography><TextField label="Em que parte você travou?" value={message} onChange={e => setMessage(e.target.value.slice(0, 500))} fullWidth multiline minRows={2}/><Button sx={{mt: 2}} variant="outlined" disabled={busy || !user} onClick={() => void ask()}>{busy ? 'Pensando...' : 'Pedir dica'}</Button>{!user && <Button component={Link} to="/login" state={{returnTo}} sx={{mt: 2}}>Entrar para usar</Button>}{error && <Alert severity="error" sx={{mt: 2}}>{error}</Alert>}{hint && <Alert severity="info" sx={{mt: 2}}>{hint}</Alert>}</CardContent></Card>;
 }
 
 export function BankTraining() {

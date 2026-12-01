@@ -9,7 +9,7 @@ O frontend é uma SPA em React, TypeScript, Vite e Material UI. O Firebase forne
 | Jornada | O que o candidato faz | Onde fica o resultado |
 | --- | --- | --- |
 | **Questões e provas do acervo** | Consulta metadados, PDFs, gabaritos disponíveis e questões publicadas sem login. No detalhe da questão pode revelar a correção. Com login, monta um treino de 1 a 50 questões e pode pedir até 20 dicas de IA por dia. | Edge `catalog` e Postgres `catalog_attempts`. O treino guarda uma cópia das questões usadas e é corrigido no servidor. O histórico fica em `/treinos`. |
-| **Concurseiro Inteligente** | Em `/estudo-inteligente/gerar`, informa concurso, disciplina e, opcionalmente, assunto e trecho do edital. Gera de 1 a 40 questões. O Modo Aprendizado corrige à medida que a pessoa responde. O Modo Prova tem a ação **Salvar resposta**, mostra a correção na entrega e tem prazo de seis minutos por questão registrado no servidor. | Edge `study` e Postgres `study_sessions`, `study_profiles`, `study_stats` e `study_usage`. A geração tem cota própria de três para contas sem desbloqueio. |
+| **Concurseiro Inteligente** | Em `/estudo-inteligente/gerar`, informa concurso, disciplina e, opcionalmente, assunto e trecho do edital. Gera de 1 a 40 questões. O Modo Aprendizado corrige à medida que a pessoa confirma respostas. O Modo Prova salva a seleção automaticamente, mostra a correção na entrega e tem prazo de seis minutos por questão registrado no servidor. | Edge `study` e Postgres `study_sessions`, `study_profiles`, `study_stats` e `study_usage`. A geração tem cota própria de três para contas sem desbloqueio. |
 | **Simulado autoral legado** | Em `/criar-simulado`, gera 10 questões por matéria ou edital. O cronômetro de 60 minutos e o progresso durante a resolução ficam no navegador. A entrega chama uma Cloud Function para calcular a nota. | Firebase Functions e Firestore `exams` e `results`. A cota de três gerações para contas sem desbloqueio é a do legado. O histórico fica em `/dashboard`. |
 
 O acervo é a entrada pública principal. As listagens públicas são paginadas em lotes de 20. Os filtros oferecidos dependem da página. A API de provas aceita busca limitada por termo do título, mas a tela atual de `/provas` oferece seleção por facetas. O estudo inteligente tem restrição para conteúdo jurídico na geração. Consulte os limites no código antes de prometer suporte a uma disciplina ou formato. [Filtros](supabase/functions/_shared/catalogCore.mjs) · [Lista de provas](src/pages/PaperBrowser.tsx) · [Geração de estudo](supabase/functions/study/index.ts)
@@ -93,19 +93,20 @@ Mantenha credenciais de serviço, tokens de bot e chaves de IA no backend. O Vit
 
 ## Verificação
 
-Execute os comandos a partir da raiz. Para validar a tipagem do aplicativo, use a configuração explícita de `src`.
+Execute os comandos a partir da raiz.
 
 ```bash
-npx --no-install tsc --noEmit -p tsconfig.app.json
-npx --no-install tsc --noEmit -p tsconfig.node.json
+npm run type-check
 npm run lint
 npm run build
 npm --prefix functions test
 ```
 
-O script `npm run type-check` executa `tsc --noEmit` com a configuração raiz, que declara referências e `files: []`. Na revisão auditada em 01/12/2026, a checagem explícita registrou `TS2322` em `src/pages/Exam.tsx:146` no contrato de resposta em branco. O build, o lint, os 25 testes Node e as três suítes SQL passaram no escopo descrito na auditoria. O lint atual cobre o frontend e a configuração do Vite. O teste de Functions já inclui a compilação do backend Firebase. [Resultados e limites](docs/auditoria-projeto.md#verificações-na-revisão) · [Configuração TypeScript](tsconfig.json) · [Referências de projeto no TypeScript](https://www.typescriptlang.org/docs/handbook/project-references.html)
+O script `npm run type-check` verifica a aplicação e a configuração do Vite pelos dois projetos TypeScript. O envio do simulado representa respostas em branco com `null`. Esse contrato foi ajustado após a auditoria de 01/12/2026. O lint cobre o frontend e a configuração do Vite. O teste de Functions inclui a compilação do backend Firebase. [Scripts](package.json) · [Validação histórica da auditoria](docs/auditoria-projeto.md#verificações-na-revisão)
 
 As suítes de banco estão em [supabase/tests](supabase/tests). Execute-as após instalar o esquema em um banco descartável. Mudanças em Edge Functions também pedem checagem no runtime Deno e teste HTTP com a autenticação adequada. Para validar uma mudança de produto, percorra a rota inteira com o perfil correspondente e dados sintéticos. Inclua erro de rede, ausência de dados e repetição de envios quando a mudança tocar gravação.
+
+Para publicar uma versão com novos contratos de revisão e salvamento, valide primeiro em homologação. A sequência é **migrações Supabase → Edge Functions → Cloud Functions do Firebase que forem afetadas → frontend**. Ativar a interface antes dos serviços correspondentes pode enviar uma ação que o ambiente ainda não reconhece. Confira aprovação de um rascunho sintético, leitura pública da prova, retomada do treino e entrega repetida do mesmo simulado no ambiente preparado. [Migrações](supabase/migrations) · [Edge Functions](supabase/functions) · [Firebase Functions](functions/src/index.ts)
 
 ## Antes de alterar o projeto com uma IA
 
